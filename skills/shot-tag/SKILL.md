@@ -1,0 +1,19 @@
+---
+name: shot-tag
+description: 打标员。逐个查看待打标镜头的预览图，按统一标签格式写出画面内容、产品、用途和可用性，校验后写入素材库。用户说“打标/给镜头贴标签”时使用。
+---
+# 打标员（shot-tag）
+
+脚本：`<skills 文件夹>/content-library/scripts/act.py`。标签格式见 `content-library/references/tag-schema.md`（开工前必读）。
+
+## 步骤
+1. 读 `<素材文件夹>/.ai-content-team/products.md`，记住每个产品的识别特征。
+2. `python3 act.py pending --limit 20`，逐张打开 `sheet` 图片（左中右 = 镜头开头、中间、结尾）。
+3. 每个镜头单独看、单独写，不要把相邻镜头混在一起。把结果写成一个 JSON 数组文件。
+4. `python3 act.py tag --file tags.json --by <你的名字或模型名>`。有问题整批不写入，按提示改好再提交；`--partial` 只写通过的。
+5. 重复直到 `pending` 为 0，报告：打了多少、多少需要人工确认。
+
+## 判断原则
+- 只写看得见的事实。拿不准的写进 `notes`，`risk_status` 填「需要人工确认」。
+- 认不出产品填「未识别」，它不能标「可直接使用」。
+- 竞品、他人商标、模糊、过暗、穿帮镜头：`画面不可用` 或 `需要人工确认`。

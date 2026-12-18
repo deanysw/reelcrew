@@ -1,0 +1,31 @@
+#!/usr/bin/env bash
+# End-to-end check with generated test videos. No API key needed.
+set -euo pipefail
+here="$(cd "$(dirname "$0")/.." && pwd)"
+T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+export XDG_CONFIG_HOME="$T/conf"
+A="python3 $here/skills/content-library/scripts/act.py"
+V="python3 $here/skills/voiceover/scripts/voice.py"
+mkdir -p "$T/lib/raw" "$T/work"
+ffmpeg -v error -f lavfi -i "testsrc2=s=1920x1080:d=3" -f lavfi -i "smptebars=s=1920x1080:d=3" \
+  -filter_complex "[0][1]concat=n=2:v=1" -r 30 "$T/lib/raw/a.mp4"
+$A init "$T/lib" >/dev/null
+$A split --all-new >/dev/null
+ids=$($A pending | python3 -c "import json,sys;print(' '.join(i['id'] for i in json.load(sys.stdin)['items']))")
+python3 - "$T" $ids <<'PY'
+import json,sys
+T,ids=sys.argv[1],sys.argv[2:]
+tags=[{"id":i,"shot_title":f"测试{n}","description":"彩色测试图案","product":"示例产品","scene":"测试","action":"静止",
+       "shot_type":"全景","selling_points":["测试"],"script_usage":["demo"],"hook_score":5,"risk_status":"可直接使用"}
+      for n,i in enumerate(ids)]
+json.dump(tags,open(f"{T}/work/tags.json","w"),ensure_ascii=False)
+json.dump({"voice":"script","lines":[{"text":"Line one.","shots":[ids[0]]},{"text":"Line two.","shots":[ids[-1]]}]},
+          open(f"{T}/work/plan.json","w"))
+PY
+$A tag --file "$T/work/tags.json" >/dev/null
+printf "Line one.\nLine two.\n" > "$T/work/script.txt"
+$V make "$T/work/script.txt" --voice demo --dry-run >/dev/null
+$A check "$T/work/plan.json" >/dev/null
+$A render "$T/work/plan.json" --out "$T/work/out.mp4" >/dev/null
+ffprobe -v error -select_streams v:0 -show_entries stream=width,height -of csv=p=0 "$T/work/out.mp4" | grep -q "1080,1920"
+echo "smoke test passed (shots: $(echo $ids | wc -w))"

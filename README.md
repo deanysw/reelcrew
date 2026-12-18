@@ -1,0 +1,64 @@
+# AI Content Team
+
+**一个人，就是一支内容团队。** One human. One content team.
+
+6 个开箱即用的 AI Skill，把「一堆原始视频」变成「能直接发的竖屏短视频」。
+适用于 Codex、Claude Code 等支持 Skill 的 AI 助手。素材放在哪都行：本机文件夹、移动硬盘、NAS、网盘同步目录。
+
+```
+原始素材 → 拆条师 → 打标员 → 配音员 → 选镜师 → 剪辑师 → 竖屏成片
+```
+
+| 成员 | Skill | 做什么 |
+|---|---|---|
+| 素材库管家 | `content-library` | 把任意文件夹变成素材库；找镜头、看用量 |
+| 拆条师 | `shot-split` | 按画面变化把原片切成镜头，生成三帧预览图 |
+| 打标员 | `shot-tag` | AI 看图写标签：画面、产品、用途、能不能用 |
+| 配音员 | `voiceover` | 脚本逐句生成配音（ElevenLabs），可不扣费试跑 |
+| 选镜师 | `script-match` | 每句台词挑最合适、没用满的镜头，写剪辑计划 |
+| 剪辑师 | `auto-edit` | 合成 1080×1920 成片：镜头 + 配音 + 字幕 + 音乐 |
+
+## 安装（3 分钟）
+
+需要：Python 3.9+、FFmpeg（macOS `brew install ffmpeg`，Windows `winget install ffmpeg`）。
+
+```bash
+git clone https://github.com/<owner>/ai-content-team.git
+cd ai-content-team && ./install.sh     # 装到 ~/.codex/skills 和/或 ~/.claude/skills
+./tests/smoke.sh                       # 可选：用生成的测试视频跑一遍全流程
+```
+
+## 开始用
+
+对你的 AI 助手说：
+
+1. 「用 content-library 把 `~/Videos/素材` 设成素材库」→ 然后在 `.ai-content-team/products.md` 写清你的产品长什么样
+2. 「用 shot-split 把新素材拆条」
+3. 「用 shot-tag 把待打标镜头都打完」
+4. 「用 voiceover 给 script.txt 配音，先试跑」
+5. 「用 script-match 给这个脚本选镜头」
+6. 「用 auto-edit 出片」
+
+## 设计原则
+
+- **原片只读**：不改、不搬、不复制原视频。所有数据在素材文件夹下的 `.ai-content-team/`。
+- **团队共享**：大家指向同一个文件夹（如 NAS），就共用同一份标签和用量；写入有锁，不会互相覆盖。
+- **不重复扣费**：配音逐句缓存，改哪句只重做哪句；断网不自动重试。
+- **防素材用烂**：每个镜头默认最多用 3 次，用满自动不再推荐。
+- **密钥不进聊天**：API Key 只在终端输入，保存在本机（权限 600）。
+- **只依赖 FFmpeg + Python 标准库**，换 AI 工具也能用。
+
+## 数据文件
+
+```
+<素材文件夹>/.ai-content-team/
+  products.md   产品识别卡（你来写）
+  config.json   max_uses / 拆条上限
+  index.json    镜头和标签
+  ledger.json   镜头使用记录
+  sheets/       每个镜头的三帧预览图
+```
+
+## License
+
+MIT

@@ -1,0 +1,15 @@
+---
+name: script-match
+description: 选镜师。读脚本（或配音清单），按每一句的意思从素材库挑最合适且没用满的镜头，写出剪辑计划 plan.json 并校验。用户说“给脚本配镜头/选素材”时使用。
+---
+# 选镜师（script-match）
+
+脚本：`<skills 文件夹>/content-library/scripts/act.py`。计划格式见 `script-match/plan-format.md`。
+
+## 步骤
+1. 把脚本拆成句，和配音的 `manifest.json` 一一对应（有配音时句数必须相同）。
+2. 每一句判断它的作用（hook / pain / demo / proof / scene / cta），用 `act.py find "这句的关键画面" --usage <作用>` 找候选。
+3. 打开候选的 `sheet` 预览图确认画面真的在说这句话；画面和台词对不上宁可换句式也不要硬配。
+4. 每句放 1–3 个镜头；同一条视频不重复用同一个镜头；开头一句优先选 hook_score 高的。
+5. 写 `plan.json`，运行 `act.py check plan.json`，直到 `ok: true`。
+6. 找不到合适镜头的句子：列给用户，说明缺什么画面（补拍清单），不要用不相关的镜头凑。

@@ -1,0 +1,631 @@
+#!/usr/bin/env python3
+"""AI Content Team - one script behind every skill.
+
+Turns any folder of raw videos into a searchable shot library:
+split -> tag -> find -> plan -> render. Needs Python 3.9+ and FFmpeg only.
+Original videos are never modified, moved or copied.
+"""
+import argparse, datetime, hashlib, json, math, os, re, shutil, subprocess, sys, tempfile
+from pathlib import Path
+
+sys.dont_write_bytecode = True
+VERSION = "0.1.0"
+SCHEMA = "ai-content-team/v1"
+DATA = ".ai-content-team"
+VIDEO_EXT = {".mp4", ".mov", ".m4v", ".mkv", ".avi", ".webm"}
+CONF_DIR = Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config")) / "ai-content-team"
+RISK = ["可直接使用", "需要人工确认", "产品形态存疑", "画面不可用"]
+USAGE = ["hook", "pain", "demo", "proof", "scene", "cta"]
+REQUIRED = ["shot_title", "description", "product", "scene", "action", "shot_type",
+            "selling_points", "script_usage", "hook_score", "risk_status"]
+BANNED_WORDS = ["可能", "无法确认", "maybe", "possibly"]
+
+
+class Stop(Exception):
+    pass
+
+
+def now():
+    return datetime.datetime.now().astimezone().isoformat(timespec="seconds")
+
+
+def out(obj):
+    print(json.dumps(obj, ensure_ascii=False, indent=2))
+
+
+# ---------- library location ----------
+
+def library_root(arg=None):
+    raw = arg or os.environ.get("AI_CONTENT_LIBRARY")
+    if not raw and (CONF_DIR / "library.txt").is_file():
+        raw = (CONF_DIR / "library.txt").read_text(encoding="utf-8").strip()
+    if not raw:
+        raise Stop("还没有素材库。先运行: act.py init --library <你的素材文件夹>")
+    root = Path(raw).expanduser().resolve()
+    if not root.is_dir():
+        raise Stop(f"素材文件夹不存在或未连接: {root}")
+    if not (root / DATA).is_dir():
+        raise Stop(f"{root} 还没初始化。运行: act.py init --library \"{root}\"")
+    return root
+
+
+def data_dir(root):
+    return root / DATA
+
+
+def load(path, default):
+    if path.is_file():
+        return json.loads(path.read_text(encoding="utf-8"))
+    return default
+
+
+def save(path, obj):
+    tmp = path.with_suffix(path.suffix + ".tmp")
+    tmp.write_text(json.dumps(obj, ensure_ascii=False, indent=1), encoding="utf-8")
+    os.replace(tmp, path)
+
+
+class Lock:
+    """Directory lock so two people/AIs never write the index at once."""
+
+    def __init__(self, root):
+        self.p = data_dir(root) / "write.lock"
+
+    def __enter__(self):
+        try:
+            self.p.mkdir()
+        except FileExistsError:
+            raise Stop(f"有人正在写素材库（{self.p} 存在）。等对方结束；确认无人使用后可手动删除该文件夹。")
+        (self.p / "owner.txt").write_text(f"{os.getpid()} {now()}", encoding="utf-8")
+        return self
+
+    def __exit__(self, *a):
+        shutil.rmtree(self.p, ignore_errors=True)
+
+
+def index_of(root):
+    return load(data_dir(root) / "index.json", {"schema": SCHEMA, "shots": {}, "sources": {}})
+
+
+def config_of(root):
+    return load(data_dir(root) / "config.json", {"max_uses": 3, "split_max_seconds": 600, "split_max_shots": 60})
+
+
+def products_of(root):
+    p = data_dir(root) / "products.md"
+    if not p.is_file():
+        return []
+    return [m.strip() for m in re.findall(r"^##\s+(.+)$", p.read_text(encoding="utf-8"), re.M)]
+
+
+# ---------- ffmpeg helpers ----------
+
+def need_ffmpeg():
+    for b in ("ffmpeg", "ffprobe"):
+        if not shutil.which(b):
+            raise Stop("需要 FFmpeg。macOS: brew install ffmpeg；Windows: winget install ffmpeg")
+
+
+def duration(path):
+    r = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", str(path)],
+                       capture_output=True, text=True, timeout=60)
+    try:
+        d = float(r.stdout.strip())
+    except ValueError:
+        raise Stop(f"读不出时长: {path}")
+    if not math.isfinite(d) or d <= 0:
+        raise Stop(f"时长异常: {path}")
+    return d
+
+
+def sha256(path):
+    h = hashlib.sha256()
+    with open(path, "rb") as f:
+        for chunk in iter(lambda: f.read(1 << 20), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def scene_edges(path, length, threshold):
+    r = subprocess.run(["ffmpeg", "-nostdin", "-hide_banner", "-nostats", "-i", str(path), "-an", "-vf",
+                        f"scale=320:-2,select='gt(scene,{threshold})',showinfo", "-f", "null", "-"],
+                       capture_output=True, timeout=900)
+    edges = [0.0]
+    for t in re.findall(rb"pts_time:\s*([0-9.]+)", r.stderr):
+        v = float(t)
+        if edges[-1] + 0.8 < v < length - 0.5:
+            edges.append(v)
+    edges.append(length)
+    return edges
+
+
+def contact_sheet(src, a, b, dst):
+    """Three frames side by side (start / middle / end) for the tagger to look at."""
+    with tempfile.TemporaryDirectory() as td:
+        frames = []
+        for i, ratio in enumerate((0.12, 0.5, 0.88)):
+            ts = a + (b - a) * ratio
+            f = Path(td) / f"{i}.jpg"
+            subprocess.run(["ffmpeg", "-nostdin", "-v", "error", "-y", "-ss", f"{ts:.3f}", "-i", str(src),
+                            "-frames:v", "1", "-vf", "scale=-2:480", str(f)], check=True, timeout=60)
+            frames.append(f)
+        args = ["ffmpeg", "-nostdin", "-v", "error", "-y"]
+        for f in frames:
+            args += ["-i", str(f)]
+        args += ["-filter_complex", "[0][1][2]hstack=inputs=3", "-q:v", "4", str(dst)]
+        subprocess.run(args, check=True, timeout=60)
+
+
+# ---------- commands ----------
+
+PRODUCTS_TEMPLATE = """# 产品识别卡
+
+每个产品写一个 `## 产品名`，下面写打标员要看的识别特征。
+打标时 product 只能填这里的名字，认不出就填「未识别」。
+
+## 示例产品
+- 外观：白色方形，正面有圆形指示灯
+- 常见动作：手拿、插线、放进包里
+- 容易混淆：同色的竞品（侧面没有指示灯）
+"""
+
+
+def cmd_init(a):
+    root = Path(a.library).expanduser().resolve()
+    if not root.is_dir():
+        raise Stop(f"文件夹不存在: {root}")
+    d = data_dir(root)
+    (d / "sheets").mkdir(parents=True, exist_ok=True)
+    if not (d / "products.md").exists():
+        (d / "products.md").write_text(PRODUCTS_TEMPLATE, encoding="utf-8")
+    if not (d / "config.json").exists():
+        save(d / "config.json", config_of(root))
+    if not (d / "index.json").exists():
+        save(d / "index.json", {"schema": SCHEMA, "shots": {}, "sources": {}})
+    if not (d / "ledger.json").exists():
+        save(d / "ledger.json", {"schema": SCHEMA, "uses": []})
+    CONF_DIR.mkdir(parents=True, exist_ok=True)
+    (CONF_DIR / "library.txt").write_text(str(root), encoding="utf-8")
+    out({"ok": True, "library": str(root), "next": f"编辑 {d / 'products.md'} 写清你的产品，然后运行 split"})
+
+
+def cmd_doctor(a):
+    checks = {"python": sys.version.split()[0], "ffmpeg": bool(shutil.which("ffmpeg")),
+              "ffprobe": bool(shutil.which("ffprobe"))}
+    try:
+        root = library_root(a.library)
+        idx = index_of(root)
+        shots = idx["shots"].values()
+        checks.update(library=str(root), products=products_of(root),
+                      shots_total=len(idx["shots"]),
+                      shots_untagged=sum(1 for s in shots if s["status"] == "待打标"),
+                      shots_tagged=sum(1 for s in shots if s["status"] == "已打标"),
+                      locked=(data_dir(root) / "write.lock").exists())
+    except Stop as e:
+        checks["library"] = str(e)
+    key = os.environ.get("ELEVENLABS_API_KEY") or (CONF_DIR / "elevenlabs.key").is_file()
+    checks["elevenlabs_key"] = bool(key)
+    checks["ok"] = checks["ffmpeg"] and checks["ffprobe"] and "shots_total" in checks
+    out(checks)
+
+
+def walk_videos(root):
+    for p in sorted(root.rglob("*")):
+        rel = p.relative_to(root)
+        if rel.parts[0] == DATA or any(x.startswith(".") for x in rel.parts):
+            continue
+        if p.is_file() and p.suffix.lower() in VIDEO_EXT:
+            yield p, rel.as_posix()
+
+
+def cmd_scan(a):
+    root = library_root(a.library)
+    idx = index_of(root)
+    new = []
+    for p, rel in walk_videos(root):
+        known = idx["sources"].get(rel)
+        if not known or known["size"] != p.stat().st_size:
+            new.append({"path": rel, "mb": round(p.stat().st_size / 1e6, 1)})
+    out({"library": str(root), "new_videos": len(new), "items": new[: a.limit]})
+
+
+def cmd_split(a):
+    need_ffmpeg()
+    root = library_root(a.library)
+    cfg = config_of(root)
+    if a.all_new:
+        idx = index_of(root)
+        targets = [rel for p, rel in walk_videos(root)
+                   if rel not in idx["sources"] or idx["sources"][rel]["size"] != p.stat().st_size]
+    else:
+        targets = a.paths
+    if not targets:
+        out({"ok": True, "split": 0, "note": "没有新视频"})
+        return
+    targets = targets[: a.max_files]
+    report = []
+    for rel in targets:
+        p = (root / rel).resolve()
+        try:
+            if root not in p.parents or not p.is_file() or p.suffix.lower() not in VIDEO_EXT:
+                raise Stop("只接受素材库里的视频文件（相对路径）")
+            rel = p.relative_to(root).as_posix()
+            before = (p.stat().st_size, p.stat().st_mtime_ns)
+            length = duration(p)
+            if length > cfg["split_max_seconds"]:
+                raise Stop(f"超过 {cfg['split_max_seconds']} 秒，请先手动剪短或调大 config.json")
+            digest = sha256(p)
+            edges = scene_edges(p, length, a.threshold)
+            if len(edges) - 1 > cfg["split_max_shots"]:
+                raise Stop(f"切出 {len(edges)-1} 个镜头，超过上限 {cfg['split_max_shots']}，调高 --threshold 再试")
+            shots = []
+            for i, (s, e) in enumerate(zip(edges, edges[1:]), 1):
+                sid = f"{digest[:10]}-{i:02d}"
+                sheet = data_dir(root) / "sheets" / f"{sid}.jpg"
+                contact_sheet(p, s, e, sheet)
+                shots.append({"id": sid, "source": rel, "source_sha256": digest, "start": round(s, 3),
+                              "end": round(e, 3), "sheet": sheet.relative_to(root).as_posix(),
+                              "status": "待打标", "tags": None, "created": now()})
+            if (p.stat().st_size, p.stat().st_mtime_ns) != before:
+                raise Stop("拆条过程中文件被改动，本次作废")
+            with Lock(root):
+                idx = index_of(root)
+                for s in shots:
+                    old = idx["shots"].get(s["id"])
+                    if old and old["status"] == "已打标":
+                        continue
+                    idx["shots"][s["id"]] = s
+                idx["sources"][rel] = {"size": before[0], "sha256": digest, "seconds": round(length, 2),
+                                       "shots": len(shots), "split_at": now()}
+                save(data_dir(root) / "index.json", idx)
+            report.append({"path": rel, "shots": len(shots)})
+        except (Stop, subprocess.SubprocessError) as e:
+            report.append({"path": rel, "error": str(e)})
+    out({"ok": all("error" not in r for r in report), "results": report,
+         "next": "运行 pending 查看待打标镜头"})
+
+
+def cmd_pending(a):
+    root = library_root(a.library)
+    idx = index_of(root)
+    items = [{"id": s["id"], "sheet": str(root / s["sheet"]), "source": s["source"],
+              "seconds": round(s["end"] - s["start"], 2)}
+             for s in idx["shots"].values() if s["status"] == "待打标"]
+    out({"pending": len(items), "products": products_of(root), "items": items[: a.limit],
+         "next": "逐张看 sheet 图片，按 tag-schema 写 JSON，然后运行 tag --file"})
+
+
+def validate_tag(t, products):
+    errs = []
+    for k in REQUIRED:
+        if t.get(k) in (None, "", []):
+            errs.append(f"缺少 {k}")
+    if t.get("risk_status") not in RISK:
+        errs.append(f"risk_status 只能是 {RISK}")
+    if t.get("product") not in products + ["未识别"]:
+        errs.append(f"product 必须是产品识别卡里的名字或「未识别」: {products}")
+    if t.get("product") == "未识别" and t.get("risk_status") == "可直接使用":
+        errs.append("未识别的镜头不能标 可直接使用")
+    hs = t.get("hook_score")
+    if not isinstance(hs, int) or not 1 <= hs <= 10:
+        errs.append("hook_score 是 1-10 的整数")
+    for k in ("selling_points", "script_usage"):
+        if not isinstance(t.get(k), list):
+            errs.append(f"{k} 必须是列表")
+    bad = [u for u in t.get("script_usage") or [] if u not in USAGE]
+    if bad:
+        errs.append(f"script_usage 只能用 {USAGE}")
+    desc = str(t.get("description", ""))
+    if any(w in desc.lower() for w in BANNED_WORDS):
+        errs.append("description 只写看得见的事实；拿不准的写进 notes 并把 risk_status 设为 需要人工确认")
+    return errs
+
+
+def cmd_tag(a):
+    root = library_root(a.library)
+    rows = json.loads(Path(a.file).read_text(encoding="utf-8"))
+    if isinstance(rows, dict):
+        rows = [rows]
+    products = products_of(root)
+    problems, ok = {}, []
+    idx = index_of(root)
+    for t in rows:
+        sid = t.get("id")
+        if sid not in idx["shots"]:
+            problems[str(sid)] = ["素材库里没有这个镜头 id"]
+            continue
+        errs = validate_tag(t, products)
+        if errs:
+            problems[sid] = errs
+        else:
+            ok.append(t)
+    if problems and not a.partial:
+        out({"ok": False, "written": 0, "problems": problems,
+             "note": "整批没写入。修好后重跑，或加 --partial 只写通过的"})
+        sys.exit(1)
+    with Lock(root):
+        idx = index_of(root)
+        for t in ok:
+            s = idx["shots"][t["id"]]
+            s["tags"] = {k: v for k, v in t.items() if k != "id"}
+            s["status"] = "已打标"
+            s["tagged_at"] = now()
+            s["tagged_by"] = a.by
+        save(data_dir(root) / "index.json", idx)
+    out({"ok": not problems, "written": len(ok), "problems": problems})
+
+
+def uses_of(root):
+    led = load(data_dir(root) / "ledger.json", {"uses": []})
+    c = {}
+    for u in led["uses"]:
+        c[u["shot"]] = c.get(u["shot"], 0) + 1
+    return c
+
+
+def tokens(text):
+    text = text.lower()
+    words = re.findall(r"[a-z0-9]+", text)
+    cjk = re.findall(r"[\u4e00-\u9fff]", text)
+    return set(words) | {a + b for a, b in zip(cjk, cjk[1:])} | set(cjk)
+
+
+def cmd_find(a):
+    root = library_root(a.library)
+    idx = index_of(root)
+    cap = config_of(root)["max_uses"]
+    used = uses_of(root)
+    q = tokens(a.query)
+    hits = []
+    for s in idx["shots"].values():
+        t = s.get("tags")
+        if s["status"] != "已打标" or not t:
+            continue
+        if a.product and t["product"] != a.product:
+            continue
+        if a.usage and a.usage not in t["script_usage"]:
+            continue
+        if t["risk_status"] in ("画面不可用",) or (t["risk_status"] != "可直接使用" and not a.include_review):
+            continue
+        n = used.get(s["id"], 0)
+        if n >= cap and not a.include_used:
+            continue
+        hay = " ".join(str(v) for k, v in t.items() if k != "notes")
+        score = len(q & tokens(hay)) + (t["hook_score"] / 10 if a.usage == "hook" else 0)
+        if score <= 0 and q:
+            continue
+        hits.append({"id": s["id"], "score": round(score, 2), "title": t["shot_title"],
+                     "description": t["description"], "product": t["product"],
+                     "usage": t["script_usage"], "seconds": round(s["end"] - s["start"], 2),
+                     "used": n, "risk": t["risk_status"], "sheet": str(root / s["sheet"])})
+    hits.sort(key=lambda h: (-h["score"], h["used"]))
+    out({"query": a.query, "found": len(hits), "items": hits[: a.limit]})
+
+
+def cmd_show(a):
+    root = library_root(a.library)
+    s = index_of(root)["shots"].get(a.id)
+    if not s:
+        raise Stop("没有这个镜头 id")
+    s = dict(s, used=uses_of(root).get(a.id, 0), source_abs=str(root / s["source"]), sheet_abs=str(root / s["sheet"]))
+    out(s)
+
+
+# ---------- plan & render ----------
+
+def load_plan(path):
+    plan = json.loads(Path(path).read_text(encoding="utf-8"))
+    base = Path(path).resolve().parent
+    return plan, base
+
+
+def check_plan(root, plan, base):
+    idx = index_of(root)
+    cap = config_of(root)["max_uses"]
+    used = uses_of(root)
+    errs = []
+    voice = None
+    if plan.get("voice"):
+        vdir = (base / plan["voice"]).resolve()
+        man = vdir / "manifest.json"
+        if not man.is_file():
+            errs.append(f"找不到配音 manifest: {man}")
+        else:
+            voice = json.loads(man.read_text(encoding="utf-8"))
+            voice["dir"] = vdir
+    lines = plan.get("lines") or []
+    if not lines:
+        errs.append("plan 里没有 lines")
+    if voice and len(voice["lines"]) != len(lines):
+        errs.append(f"配音有 {len(voice['lines'])} 句，plan 有 {len(lines)} 句，要一一对应")
+    count = {}
+    for i, ln in enumerate(lines, 1):
+        if not ln.get("shots"):
+            errs.append(f"第 {i} 句没有选镜头")
+        if not voice and not ln.get("seconds"):
+            errs.append(f"第 {i} 句没有配音，需要写 seconds")
+        for sid in ln.get("shots", []):
+            s = idx["shots"].get(sid)
+            if not s:
+                errs.append(f"第 {i} 句: 镜头 {sid} 不存在")
+                continue
+            if s["status"] != "已打标":
+                errs.append(f"第 {i} 句: 镜头 {sid} 还没打标")
+            elif s["tags"]["risk_status"] == "画面不可用":
+                errs.append(f"第 {i} 句: 镜头 {sid} 标为画面不可用")
+            count[sid] = count.get(sid, 0) + 1
+            if count[sid] > 1:
+                errs.append(f"镜头 {sid} 在同一条视频里用了两次")
+            if used.get(sid, 0) >= cap:
+                errs.append(f"镜头 {sid} 已用满 {cap} 次")
+            if not (root / s["source"]).is_file():
+                errs.append(f"镜头 {sid} 的原片不在了: {s['source']}")
+    return errs, voice, idx
+
+
+def cmd_check(a):
+    root = library_root(a.library)
+    plan, base = load_plan(a.plan)
+    errs, voice, _ = check_plan(root, plan, base)
+    out({"ok": not errs, "problems": errs, "has_voice": bool(voice)})
+    if errs:
+        sys.exit(1)
+
+
+def srt_time(t):
+    ms = int(round(t * 1000))
+    return f"{ms//3600000:02d}:{ms//60000%60:02d}:{ms//1000%60:02d},{ms%1000:03d}"
+
+
+def cmd_render(a):
+    need_ffmpeg()
+    root = library_root(a.library)
+    plan, base = load_plan(a.plan)
+    errs, voice, idx = check_plan(root, plan, base)
+    if errs:
+        out({"ok": False, "problems": errs})
+        sys.exit(1)
+    dst = Path(a.out).expanduser().resolve()
+    if dst.exists() and not a.overwrite:
+        raise Stop(f"{dst} 已存在，换个名字或加 --overwrite")
+    dst.parent.mkdir(parents=True, exist_ok=True)
+    W, H, FPS = 1080, 1920, 30
+    vf = (f"scale={W}:{H}:force_original_aspect_ratio=increase,crop={W}:{H},fps={FPS},"
+          f"setsar=1,format=yuv420p")
+    with tempfile.TemporaryDirectory() as td:
+        td = Path(td)
+        parts, cues, audios, t = [], [], [], 0.0
+        for i, ln in enumerate(plan["lines"]):
+            if voice:
+                vl = voice["lines"][i]
+                audio = voice["dir"] / vl["file"]
+                dur = duration(audio) + float(plan.get("gap", 0.15))
+                audios.append((audio, dur))
+            else:
+                dur = float(ln["seconds"])
+            each = dur / len(ln["shots"])
+            for j, sid in enumerate(ln["shots"]):
+                s = idx["shots"][sid]
+                avail = s["end"] - s["start"]
+                take = min(each, avail)
+                tpad = each - take
+                part = td / f"p{i:03d}_{j:02d}.mp4"
+                f = vf + (f",tpad=stop_mode=clone:stop_duration={tpad:.3f}" if tpad > 0.01 else "")
+                subprocess.run(["ffmpeg", "-nostdin", "-v", "error", "-y", "-ss", f"{s['start']:.3f}",
+                                "-i", str(root / s["source"]), "-t", f"{take:.3f}", "-an", "-vf", f,
+                                "-c:v", "libx264", "-preset", "veryfast", "-crf", "18", str(part)],
+                               check=True, timeout=600)
+                parts.append(part)
+            cues.append((t, t + dur, ln.get("caption", ln.get("text", ""))))
+            t += dur
+        lst = td / "list.txt"
+        lst.write_text("".join(f"file '{p}'\n" for p in parts), encoding="utf-8")
+        video = td / "video.mp4"
+        subprocess.run(["ffmpeg", "-nostdin", "-v", "error", "-y", "-f", "concat", "-safe", "0", "-i", str(lst),
+                        "-c", "copy", str(video)], check=True, timeout=600)
+        # audio track: voice lines laid end to end, optional bgm underneath
+        inputs, filt = [], []
+        if audios:
+            alst = []
+            for k, (aud, dur) in enumerate(audios):
+                pad = td / f"a{k:03d}.wav"
+                subprocess.run(["ffmpeg", "-nostdin", "-v", "error", "-y", "-i", str(aud), "-af",
+                                f"apad,atrim=0:{dur:.3f}", "-ar", "48000", "-ac", "2", str(pad)],
+                               check=True, timeout=120)
+                alst.append(pad)
+            (td / "alist.txt").write_text("".join(f"file '{p}'\n" for p in alst), encoding="utf-8")
+            vo = td / "voice.wav"
+            subprocess.run(["ffmpeg", "-nostdin", "-v", "error", "-y", "-f", "concat", "-safe", "0", "-i",
+                            str(td / "alist.txt"), str(vo)], check=True, timeout=300)
+            inputs += ["-i", str(vo)]
+        bgm = plan.get("bgm")
+        if bgm:
+            inputs += ["-stream_loop", "-1", "-i", str((base / bgm).resolve())]
+        norm = "" if (voice or {}).get("dry_run") else ",loudnorm=I=-14:TP=-1.5"
+        if audios and bgm:
+            filt = ["-filter_complex", f"[2:a]volume={plan.get('bgm_volume', 0.12)}[b];[1:a][b]amix=inputs=2:duration=first:normalize=0{norm}[aout]",
+                    "-map", "0:v", "-map", "[aout]"]
+        elif audios:
+            filt = ["-filter_complex", f"[1:a]anull{norm}[aout]", "-map", "0:v", "-map", "[aout]"]
+        elif bgm:
+            filt = ["-filter_complex", f"[1:a]volume={plan.get('bgm_volume', 0.5)}[aout]", "-map", "0:v", "-map", "[aout]"]
+        vfin = []
+        if plan.get("captions", True) and any(c[2] for c in cues):
+            srt = td / "captions.srt"
+            srt.write_text("".join(f"{n}\n{srt_time(s)} --> {srt_time(e)}\n{txt}\n\n"
+                                   for n, (s, e, txt) in enumerate(cues, 1) if txt), encoding="utf-8")
+            style = plan.get("caption_style", "Fontsize=13,Outline=2,Shadow=0,MarginV=70,Bold=1")
+            esc = str(srt).replace("\\", "/").replace(":", "\\:").replace("'", "\\'")
+            vfin = ["-vf", f"subtitles='{esc}':force_style='{style}'"]
+        cmd = ["ffmpeg", "-nostdin", "-v", "error", "-y", "-i", str(video)] + inputs + filt
+        if not filt:
+            cmd += ["-map", "0:v"]
+        cmd += vfin + ["-c:v", "libx264", "-preset", "medium", "-crf", "19", "-pix_fmt", "yuv420p",
+                       "-r", str(FPS), "-c:a", "aac", "-b:a", "192k", "-t", f"{t:.3f}", "-movflags", "+faststart",
+                       str(dst)]
+        subprocess.run(cmd, check=True, timeout=1800)
+    final = duration(dst)
+    if abs(final - t) > 0.5:
+        raise Stop(f"成片时长 {final:.2f}s 与计划 {t:.2f}s 不符，请检查")
+    if not a.no_ledger:
+        with Lock(root):
+            led = load(data_dir(root) / "ledger.json", {"schema": SCHEMA, "uses": []})
+            for ln in plan["lines"]:
+                for sid in ln["shots"]:
+                    led["uses"].append({"shot": sid, "video": dst.name, "at": now()})
+            save(data_dir(root) / "ledger.json", led)
+    out({"ok": True, "video": str(dst), "seconds": round(final, 2), "size": f"{W}x{H}@{FPS}",
+         "shots_used": sum(len(l["shots"]) for l in plan["lines"]),
+         "ledger": "未记账（--no-ledger 试片）" if a.no_ledger else "已记账"})
+
+
+def cmd_usage(a):
+    root = library_root(a.library)
+    cap = config_of(root)["max_uses"]
+    used = uses_of(root)
+    idx = index_of(root)
+    tagged = [s for s in idx["shots"].values() if s["status"] == "已打标"]
+    out({"max_uses": cap, "tagged": len(tagged),
+         "fresh": sum(1 for s in tagged if used.get(s["id"], 0) == 0),
+         "used_up": sum(1 for s in tagged if used.get(s["id"], 0) >= cap),
+         "top": sorted(({"id": k, "uses": v} for k, v in used.items()), key=lambda x: -x["uses"])[:10]})
+
+
+def main(argv=None):
+    p = argparse.ArgumentParser(prog="act.py", description="AI Content Team shot library")
+    p.add_argument("--library", help="素材库文件夹（默认用 init 记住的那个，或环境变量 AI_CONTENT_LIBRARY）")
+    p.add_argument("--version", action="version", version=VERSION)
+    sub = p.add_subparsers(dest="cmd", required=True)
+    s = sub.add_parser("init"); s.add_argument("library_path", nargs="?")
+    sub.add_parser("doctor")
+    s = sub.add_parser("scan"); s.add_argument("--limit", type=int, default=50)
+    s = sub.add_parser("split"); s.add_argument("paths", nargs="*"); s.add_argument("--all-new", action="store_true")
+    s.add_argument("--threshold", type=float, default=0.32); s.add_argument("--max-files", type=int, default=20)
+    s = sub.add_parser("pending"); s.add_argument("--limit", type=int, default=30)
+    s = sub.add_parser("tag"); s.add_argument("--file", required=True); s.add_argument("--by", default="ai")
+    s.add_argument("--partial", action="store_true")
+    s = sub.add_parser("find"); s.add_argument("query", nargs="?", default="")
+    s.add_argument("--product"); s.add_argument("--usage", choices=USAGE); s.add_argument("--limit", type=int, default=10)
+    s.add_argument("--include-review", action="store_true"); s.add_argument("--include-used", action="store_true")
+    s = sub.add_parser("show"); s.add_argument("id")
+    s = sub.add_parser("check"); s.add_argument("plan")
+    s = sub.add_parser("render"); s.add_argument("plan"); s.add_argument("--out", required=True)
+    s.add_argument("--overwrite", action="store_true"); s.add_argument("--no-ledger", action="store_true")
+    sub.add_parser("usage")
+    a = p.parse_args(argv)
+    if a.cmd == "init":
+        a.library = a.library_path or a.library
+        if not a.library:
+            p.error("init 需要素材文件夹路径")
+    try:
+        globals()["cmd_" + a.cmd](a)
+    except Stop as e:
+        out({"ok": False, "stop": str(e)})
+        sys.exit(2)
+    except subprocess.CalledProcessError as e:
+        out({"ok": False, "stop": f"FFmpeg 出错: {e}"})
+        sys.exit(3)
+
+
+if __name__ == "__main__":
+    main()

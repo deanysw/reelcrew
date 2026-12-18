@@ -1,0 +1,26 @@
+{
+  "title": "three-chargers-v1",
+  "voice": "script",
+  "lines": [
+    {
+      "text": "Stop carrying three chargers.",
+      "shots": [
+        "<镜头id>"
+      ]
+    },
+    {
+      "text": "One bank does it all.",
+      "shots": [
+        "<镜头id>",
+        "<镜头id>"
+      ]
+    },
+    {
+      "text": "Get yours today.",
+      "shots": [
+        "<镜头id>"
+      ]
+    }
+  ],
+  "captions": true
+}
