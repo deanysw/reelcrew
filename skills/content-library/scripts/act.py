@@ -105,7 +105,38 @@ def products_of(root):
 def need_ffmpeg():
     for b in ("ffmpeg", "ffprobe"):
         if not shutil.which(b):
-            raise Stop("需要 FFmpeg。macOS: brew install ffmpeg；Windows: winget install ffmpeg")
+            raise Stop("缺 FFmpeg。运行 act.py setup 自动安装")
+
+
+def install_plan():
+    if shutil.which("brew"):
+        return ["brew", "install", "ffmpeg"]
+    if shutil.which("winget"):
+        return ["winget", "install", "-e", "--id", "Gyan.FFmpeg", "--accept-source-agreements", "--accept-package-agreements"]
+    if shutil.which("choco"):
+        return ["choco", "install", "-y", "ffmpeg"]
+    for pm, args in (("apt-get", ["install", "-y", "ffmpeg"]), ("dnf", ["install", "-y", "ffmpeg"]),
+                     ("pacman", ["-S", "--noconfirm", "ffmpeg"])):
+        if shutil.which(pm):
+            return (["sudo"] if os.geteuid() != 0 and shutil.which("sudo") else []) + [pm] + args
+    return None
+
+
+def cmd_setup(a):
+    """Install what the crew needs (FFmpeg). Python itself is already running."""
+    if shutil.which("ffmpeg") and shutil.which("ffprobe"):
+        out({"ok": True, "ffmpeg": "已安装", "python": sys.version.split()[0]})
+        return
+    plan = install_plan()
+    if not plan:
+        if sys.platform == "darwin":
+            raise Stop("Mac 上没有 Homebrew。先在终端运行 https://brew.sh 首页那行安装命令，再运行 act.py setup")
+        raise Stop("没找到包管理器，请从 https://ffmpeg.org/download.html 下载安装 FFmpeg")
+    print("正在安装 FFmpeg: " + " ".join(plan), file=sys.stderr)
+    r = subprocess.run(plan)
+    ok = r.returncode == 0 and bool(shutil.which("ffmpeg"))
+    out({"ok": ok, "ran": " ".join(plan),
+         "note": "装好了" if ok else "安装没完成；Windows 装完需要重开终端，其他情况按上面的报错处理"})
 
 
 def duration(path):
@@ -205,9 +236,9 @@ def cmd_doctor(a):
                       locked=(data_dir(root) / "write.lock").exists())
     except Stop as e:
         checks["library"] = str(e)
-    key = os.environ.get("ELEVENLABS_API_KEY") or (CONF_DIR / "elevenlabs.key").is_file()
-    checks["elevenlabs_key"] = bool(key)
     checks["ok"] = checks["ffmpeg"] and checks["ffprobe"] and "shots_total" in checks
+    if not (checks["ffmpeg"] and checks["ffprobe"]):
+        checks["fix"] = "运行 act.py setup 自动安装 FFmpeg"
     out(checks)
 
 
@@ -618,6 +649,7 @@ def main(argv=None):
     sub = p.add_subparsers(dest="cmd", required=True)
     s = sub.add_parser("init"); s.add_argument("library_path", nargs="?")
     sub.add_parser("doctor")
+    sub.add_parser("setup")
     s = sub.add_parser("scan"); s.add_argument("--limit", type=int, default=50)
     s = sub.add_parser("split"); s.add_argument("paths", nargs="*"); s.add_argument("--all-new", action="store_true")
     s.add_argument("--threshold", type=float, default=0.32); s.add_argument("--max-files", type=int, default=20)

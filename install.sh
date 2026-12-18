@@ -15,4 +15,4 @@ for t in "${targets[@]}"; do
   done
   echo "installed -> $t"
 done
-command -v ffmpeg >/dev/null || echo "!! 还需要安装 FFmpeg（macOS: brew install ffmpeg）"
+command -v ffmpeg >/dev/null || python3 "$here/skills/content-library/scripts/act.py" setup || echo "FFmpeg 稍后会由 Skill 自动安装"

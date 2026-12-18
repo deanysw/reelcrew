@@ -4,9 +4,12 @@ description: 素材库管家。把任意文件夹设为视频素材库，体检�
 ---
 # 素材库管家（content-library）
 
-所有命令都用同一个脚本：`<skills 文件夹>/content-library/scripts/act.py`（下文简写 `act.py`）。只需要 Python 3.9+ 和 FFmpeg。
+所有命令都用同一个脚本：`<skills 文件夹>/content-library/scripts/act.py`（下文简写 `act.py`）。
+
+**用户不用自己装任何东西。** 任何命令报「缺 FFmpeg」时，直接运行 `act.py setup` 自动安装（macOS 用 Homebrew，Windows 用 winget，Linux 用系统包管理器），装好再继续。Mac 没有 Homebrew 时，告诉用户在终端粘贴 brew.sh 首页那一行。
 
 ## 第一次使用
+0. `python3 act.py setup`：自动装好 FFmpeg（已装会直接跳过）。
 1. `python3 act.py init "<素材文件夹>"`：可以是本机文件夹、移动硬盘、NAS 或网盘同步目录。
 2. 打开 `<素材文件夹>/.reelcrew/products.md`，每个产品写一个 `## 产品名` 和识别特征。
 3. `python3 act.py doctor`：`ok: true` 就可以开工。

@@ -16,13 +16,13 @@
 | 素材库管家 | `content-library` | 把任意文件夹变成素材库；找镜头、看用量 |
 | 拆条师 | `shot-split` | 按画面变化把原片切成镜头，生成三帧预览图 |
 | 打标员 | `shot-tag` | AI 看图写标签：画面、产品、用途、能不能用 |
-| 配音员 | `voiceover` | 脚本逐句生成配音（ElevenLabs），可不扣费试跑 |
+| 配音员 | `voiceover` | 脚本逐句生成配音：推荐 ElevenLabs，也能用免费系统语音或导入任何配音/真人录音 |
 | 选镜师 | `script-match` | 每句台词挑最合适、没用满的镜头，写剪辑计划 |
 | 剪辑师 | `auto-edit` | 合成成片：镜头 + 配音 + 字幕 + 音乐，画幅可选 |
 
 ## 安装（3 分钟）
 
-需要：Python 3.9+、FFmpeg（macOS `brew install ffmpeg`，Windows `winget install ffmpeg`）。
+需要一台装了 Python 3 的电脑（Mac 自带）。FFmpeg 不用自己装，Skill 发现缺了会自动安装。
 
 ```bash
 git clone https://github.com/deanysw/reelcrew.git
@@ -59,6 +59,7 @@ cd reelcrew && ./install.sh     # 装到 ~/.codex/skills 和/或 ~/.claude/skill
 
 - **原片只读**：不改、不搬、不复制原视频。所有数据在素材文件夹下的 `.reelcrew/`。
 - **团队共享**：大家指向同一个文件夹（如 NAS），就共用同一份标签和用量；写入有锁，不会互相覆盖。
+- **配音不绑定服务**：推荐 ElevenLabs；用别的工具或真人录音，导入就能接上后面的流程。
 - **不重复扣费**：配音逐句缓存，改哪句只重做哪句；断网不自动重试。
 - **防素材用烂**：每个镜头默认最多用 3 次，用满自动不再推荐。
 - **密钥不进聊天**：API Key 只在终端输入，保存在本机（权限 600）。

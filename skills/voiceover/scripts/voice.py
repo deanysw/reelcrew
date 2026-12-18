@@ -1,11 +1,16 @@
 #!/usr/bin/env python3
-"""Voiceover: one script file -> one audio file per line (ElevenLabs).
+"""Voiceover: one script file -> one audio file per line.
 
-Each non-empty line of the script becomes line-NN.mp3, so the editor knows
-exactly how long every sentence is. Lines already made with the same text,
-voice and model are never paid for twice.
+Providers:
+  elevenlabs  (recommended) natural voices, paid, needs an API key
+  system      free, offline: macOS `say` / Linux `espeak-ng`; good for drafts
+  import      any other tool or a human recording: bring your own audio files
+
+Each non-empty line of the script becomes line-NN.mp3 plus manifest.json, so
+the editor knows exactly how long every sentence is. Lines already made with
+the same text, voice and model are never paid for twice.
 """
-import argparse, getpass, hashlib, json, os, shutil, subprocess, sys, urllib.error, urllib.request
+import argparse, getpass, hashlib, json, os, shutil, subprocess, sys, tempfile, urllib.error, urllib.request
 from pathlib import Path
 
 sys.dont_write_bytecode = True
@@ -85,6 +90,42 @@ def silent(dst, text):
                     "anullsrc=r=44100:cl=mono", "-t", f"{secs:.2f}", "-q:a", "4", str(dst)], check=True)
 
 
+def system_tts(dst, text, voice):
+    with tempfile.TemporaryDirectory() as td:
+        raw = Path(td) / "raw.aiff"
+        if shutil.which("say"):
+            cmd = ["say", "-o", str(raw)] + (["-v", voice] if voice and voice != "default" else []) + [text]
+        elif shutil.which("espeak-ng") or shutil.which("espeak"):
+            raw = raw.with_suffix(".wav")
+            cmd = [shutil.which("espeak-ng") or shutil.which("espeak"), "-w", str(raw)] + (
+                ["-v", voice] if voice and voice != "default" else []) + [text]
+        else:
+            stop("这台电脑没有系统语音（macOS say / Linux espeak-ng）。换 --provider elevenlabs，或用 import 导入音频")
+        subprocess.run(cmd, check=True, timeout=120)
+        subprocess.run(["ffmpeg", "-nostdin", "-v", "error", "-y", "-i", str(raw), "-q:a", "3", str(dst)],
+                       check=True, timeout=120)
+
+
+def cmd_import(a):
+    """Use audio made anywhere else: one file per script line, in name order."""
+    lines = script_lines(a.script)
+    src = Path(a.audio).expanduser().resolve()
+    files = sorted(p for p in src.iterdir() if p.suffix.lower() in (".mp3", ".wav", ".m4a", ".aac", ".flac", ".ogg"))
+    if len(files) != len(lines):
+        stop(f"脚本有 {len(lines)} 句，音频有 {len(files)} 个。一句一个文件，按文件名排序对应")
+    dst = Path(a.out or Path(a.script).with_suffix("")).expanduser().resolve()
+    dst.mkdir(parents=True, exist_ok=True)
+    rows = []
+    for i, (text, f) in enumerate(zip(lines, files), 1):
+        name = f"line-{i:02d}.mp3"
+        subprocess.run(["ffmpeg", "-nostdin", "-v", "error", "-y", "-i", str(f), "-q:a", "2", str(dst / name)],
+                       check=True, timeout=120)
+        rows.append({"n": i, "text": text, "file": name, "fp": "import", "chars": len(text), "from": f.name})
+    (dst / "manifest.json").write_text(json.dumps({"provider": "import", "lines": rows}, ensure_ascii=False,
+                                                  indent=1), encoding="utf-8")
+    out({"ok": True, "folder": str(dst), "lines": len(rows), "pairs": [[r["from"], r["text"]] for r in rows]})
+
+
 def cmd_make(a):
     lines = script_lines(a.script)
     if not lines:
@@ -94,11 +135,11 @@ def cmd_make(a):
     man_path = dst / "manifest.json"
     old = json.loads(man_path.read_text(encoding="utf-8")) if man_path.is_file() else {"lines": []}
     done = {l["fp"]: l for l in old.get("lines", []) if (dst / l["file"]).is_file()}
-    model = a.model
-    if a.dry_run and not shutil.which("ffmpeg"):
-        stop("试跑需要 FFmpeg")
+    model = a.model if a.provider == "elevenlabs" else a.provider
+    if (a.dry_run or a.provider == "system") and not shutil.which("ffmpeg"):
+        stop("需要 FFmpeg（运行 content-library 的 act.py setup 自动安装）")
     total = sum(len(l) for l in lines)
-    if not a.dry_run and total > a.max_chars:
+    if not a.dry_run and a.provider == "elevenlabs" and total > a.max_chars:
         stop(f"本次 {total} 字符，超过 --max-chars {a.max_chars}。确认后调大再跑。")
     made, reused, rows = 0, 0, []
     for i, text in enumerate(lines, 1):
@@ -112,6 +153,9 @@ def cmd_make(a):
         elif a.dry_run:
             silent(dst / name, text)
             made += 1
+        elif a.provider == "system":
+            system_tts(dst / name, text, a.voice)
+            made += 1
         else:
             body = {"text": text, "model_id": model,
                     "voice_settings": {"stability": a.stability, "similarity_boost": 0.8, "style": 0.0}}
@@ -119,11 +163,11 @@ def cmd_make(a):
             (dst / name).write_bytes(audio)
             made += 1
         rows.append({"n": i, "text": text, "file": name, "fp": fp, "chars": len(text)})
-        man_path.write_text(json.dumps({"voice": a.voice, "model": model, "dry_run": a.dry_run,
+        man_path.write_text(json.dumps({"provider": a.provider, "voice": a.voice, "model": model, "dry_run": a.dry_run,
                                         "script": str(Path(a.script).resolve()), "lines": rows},
                                        ensure_ascii=False, indent=1), encoding="utf-8")
     out({"ok": True, "folder": str(dst), "lines": len(rows), "new": made, "reused": reused,
-         "chars_billed": 0 if a.dry_run else sum(r["chars"] for r in rows) - sum(
+         "chars_billed": 0 if (a.dry_run or a.provider != "elevenlabs") else sum(r["chars"] for r in rows) - sum(
              r["chars"] for r in rows if r["fp"] in done),
          "note": "试跑（静音占位，没有扣费）" if a.dry_run else "完成"})
 
@@ -136,14 +180,21 @@ def main():
     sub.add_parser("balance")
     s = sub.add_parser("make")
     s.add_argument("script", help="脚本 .txt，一行一句")
-    s.add_argument("--voice", required=True, help="voice_id（用 voices 查）")
+    s.add_argument("--provider", choices=["elevenlabs", "system"], default="elevenlabs",
+                   help="elevenlabs（推荐，效果最好）或 system（免费离线，适合打草稿）")
+    s.add_argument("--voice", default="default", help="ElevenLabs 的 voice_id（用 voices 查）；system 用系统声音名")
     s.add_argument("--model", default=os.environ.get("ELEVENLABS_MODEL", DEFAULT_MODEL))
     s.add_argument("--out", help="输出文件夹（默认与脚本同名）")
     s.add_argument("--stability", type=float, default=0.45)
     s.add_argument("--max-chars", type=int, default=3000, help="单次扣费上限保护")
     s.add_argument("--dry-run", action="store_true", help="不调用 ElevenLabs，生成静音占位音频，先看剪辑效果")
+    s = sub.add_parser("import", help="用别的配音工具或真人录音")
+    s.add_argument("script"); s.add_argument("audio", help="音频文件夹，一句一个文件，按文件名排序")
+    s.add_argument("--out")
     a = p.parse_args()
-    {"set-key": cmd_set_key, "voices": cmd_voices, "balance": cmd_balance, "make": cmd_make}[a.cmd](a)
+    if a.cmd == "make" and a.provider == "elevenlabs" and a.voice == "default" and not a.dry_run:
+        stop("ElevenLabs 需要 --voice <voice_id>，先运行 voices 查看")
+    {"import": cmd_import, "set-key": cmd_set_key, "voices": cmd_voices, "balance": cmd_balance, "make": cmd_make}[a.cmd](a)
 
 
 if __name__ == "__main__":
