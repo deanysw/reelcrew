@@ -86,4 +86,6 @@ cd reelcrew && ./install.sh     # 装到 ~/.codex/skills 和/或 ~/.claude/skill
 
 ## License
 
-MIT
+MIT © 2026 Dean Yang
+
+可以自由使用、修改和商用，转载或二次开发请保留原作者署名和 LICENSE 文件。
