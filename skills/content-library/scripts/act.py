@@ -381,6 +381,8 @@ def cmd_tag(a):
         for t in ok:
             s = idx["shots"][t["id"]]
             s["tags"] = {k: v for k, v in t.items() if k != "id"}
+            if s["source"].startswith("AI镜头/"):
+                s["tags"]["ai_generated"] = True
             s["status"] = "已打标"
             s["tagged_at"] = now()
             s["tagged_by"] = a.by
@@ -418,6 +420,8 @@ def cmd_find(a):
             continue
         if a.usage and a.usage not in t["script_usage"]:
             continue
+        if a.no_ai and t.get("ai_generated"):
+            continue
         if t["risk_status"] in ("画面不可用",) or (t["risk_status"] != "可直接使用" and not a.include_review):
             continue
         n = used.get(s["id"], 0)
@@ -430,6 +434,7 @@ def cmd_find(a):
         hits.append({"id": s["id"], "score": round(score, 2), "title": t["shot_title"],
                      "description": t["description"], "product": t["product"],
                      "usage": t["script_usage"], "seconds": round(s["end"] - s["start"], 2),
+                     "ai_generated": bool(t.get("ai_generated")),
                      "used": n, "risk": t["risk_status"], "sheet": str(root / s["sheet"])})
     hits.sort(key=lambda h: (-h["score"], h["used"]))
     out({"query": a.query, "found": len(hits), "items": hits[: a.limit]})
@@ -627,6 +632,7 @@ def cmd_render(a):
             save(data_dir(root) / "ledger.json", led)
     out({"ok": True, "video": str(dst), "seconds": round(final, 2), "size": f"{W}x{H}@{FPS}",
          "shots_used": sum(len(l["shots"]) for l in plan["lines"]),
+         "ai_shots": sum(1 for l in plan["lines"] for sid in l["shots"] if (idx["shots"][sid]["tags"] or {}).get("ai_generated")),
          "ledger": "未记账（--no-ledger 试片）" if a.no_ledger else "已记账"})
 
 
@@ -659,6 +665,7 @@ def main(argv=None):
     s = sub.add_parser("find"); s.add_argument("query", nargs="?", default="")
     s.add_argument("--product"); s.add_argument("--usage", choices=USAGE); s.add_argument("--limit", type=int, default=10)
     s.add_argument("--include-review", action="store_true"); s.add_argument("--include-used", action="store_true")
+    s.add_argument("--no-ai", action="store_true", help="不要 AI 生成的镜头")
     s = sub.add_parser("show"); s.add_argument("id")
     s = sub.add_parser("check"); s.add_argument("plan")
     s = sub.add_parser("render"); s.add_argument("plan"); s.add_argument("--out", required=True)
