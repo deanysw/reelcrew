@@ -91,6 +91,10 @@ def silent(dst, text):
 
 
 def system_tts(dst, text, voice):
+    cjk = any("\u4e00" <= ch <= "\u9fff" for ch in text)
+    if (not voice or voice == "default") and cjk:
+        # Default system voices are usually English and mangle Chinese; pick a Mandarin one.
+        voice = "Tingting" if shutil.which("say") else "cmn"
     with tempfile.TemporaryDirectory() as td:
         raw = Path(td) / "raw.aiff"
         if shutil.which("say"):

@@ -17,7 +17,7 @@ description: AI 摄影师。分镜师发现缺镜头时，用 AI 视频模型把
    - `--ref` 选 1–2 个同一批素材里的镜头，作为光线、色调参考。
    - 描述词写清：主体、动作、场景、光线、机位、镜头运动；结尾加 `no text, no logos`。
 3. 生成，三选一（看用户有什么）：
-   - **API（推荐 Seedance）**：`python3 ai_shot.py generate 需求/<名字>/request.json`。第一次先 `set-key` 在终端粘贴 BytePlus ModelArk 的 API Key，或设环境变量 `ARK_API_KEY`。可用 `--model` 换模型，`--dry-run` 不扣费走一遍流程。
+   - **API（推荐 Seedance）**：`python3 ai_shot.py generate 需求/<名字>/request.json`。第一次先 `set-key` 在终端粘贴 BytePlus ModelArk 的 API Key，或设环境变量 `ARK_API_KEY`。可用 `--model` 换模型，`--dry-run` 不扣费检查一遍需求（占位视频不会进素材库）。
    - **MCP**：如果你（AI 助手）已经连了视频生成工具的 MCP（如 LibTV），用 request.json 里的 prompt、ratio、seconds 和参考图调用它，拿到视频文件后：`python3 ai_shot.py import <视频> --name <名字> --request 需求/<名字>/request.json --via mcp --tool <工具名>`
    - **手动**：把 prompt 和参考图给用户，用户在任意网站生成并下载后：`python3 ai_shot.py import <视频> --name <名字> --request 需求/<名字>/request.json`
 4. 生成的视频自动放进素材库的 `AI镜头/` 并切好镜头。交给场记打标，AI 镜头会自动带上 `ai_generated` 标记。

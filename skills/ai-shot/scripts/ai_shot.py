@@ -133,8 +133,12 @@ def cmd_generate(a):
     dst.parent.mkdir(parents=True, exist_ok=True)
     seconds = max(4, min(15, int(req.get("seconds", 5))))
     if a.dry_run:
-        placeholder(dst, seconds, req["ratio"], req["prompt"])
-        task = {"id": "dry-run", "model": "placeholder"}
+        # Never put a placeholder into the library: it could slip into a real edit.
+        prev = req_path.parent / "dry-run-placeholder.mp4"
+        placeholder(prev, seconds, req["ratio"], req["prompt"])
+        out({"ok": True, "dry_run": True, "placeholder": str(prev),
+             "note": "试跑：没有调用 API、没有扣费，占位视频没有放进素材库。真生成去掉 --dry-run。"})
+        return
     else:
         content = [{"type": "text", "text": req["prompt"]}]
         for r in req.get("references", []):
@@ -205,6 +209,17 @@ def cmd_import(a):
     out(split_into_library(root, dst, a.library))
 
 
+def _library_first(argv):
+    """Allow --library anywhere on the command line (argparse wants it before the subcommand)."""
+    argv = list(argv)
+    for i, x in enumerate(argv):
+        if x == "--library" and i + 1 < len(argv):
+            return [x, argv[i + 1]] + argv[:i] + argv[i + 2:]
+        if x.startswith("--library="):
+            return [x] + argv[:i] + argv[i + 1:]
+    return argv
+
+
 def main():
     p = argparse.ArgumentParser(prog="ai_shot.py")
     p.add_argument("--library")
@@ -226,7 +241,7 @@ def main():
     s = sub.add_parser("import", help="导入 MCP 工具或网站生成的视频")
     s.add_argument("video"); s.add_argument("--name"); s.add_argument("--request"); s.add_argument("--prompt")
     s.add_argument("--via", default="manual", choices=["mcp", "manual"]); s.add_argument("--tool", default="")
-    a = p.parse_args()
+    a = p.parse_args(_library_first(sys.argv[1:]))
     try:
         {"brief": cmd_brief, "set-key": cmd_set_key, "generate": cmd_generate, "status": cmd_status,
          "import": cmd_import}[a.cmd](a)

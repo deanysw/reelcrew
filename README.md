@@ -46,7 +46,8 @@ cd reelcrew && ./install.sh     # 装到 ~/.codex/skills 和/或 ~/.claude/skill
 4. 「用 script-write 给我的产品写三版 TikTok 脚本」
 5. 「用 voiceover 给 script.txt 配音，先试跑」
 6. 「用 script-match 给这个脚本选镜头」
-7. 「用 auto-edit 出片」
+7. 缺镜头时：「用 ai-shot 把缺的场景镜头补上」
+8. 「用 auto-edit 出片，抖音和小红书各一版」
 
 ## 画幅
 

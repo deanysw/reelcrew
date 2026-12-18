@@ -24,11 +24,11 @@
 | id | 是 | 来自 `pending` |
 | shot_title | 是 | 一句话标题，方便人扫一眼 |
 | description | 是 | 只写看得见的事实，不写「可能」「无法确认」 |
-| product | 是 | products.md 里的 `##` 名字，或「未识别」 |
+| product | 是 | products.md 里的 `##` 名字；画面里没有产品填「无产品」；有但认不出填「未识别」 |
 | scene | 是 | 地点或环境 |
 | action | 是 | 画面里发生的动作 |
 | shot_type | 是 | 特写 / 近景 / 中景 / 全景 / 第一人称 |
-| selling_points | 是 | 这个镜头能证明的卖点，列表 |
+| selling_points | 是 | 这个镜头能证明的卖点，列表；证明不了任何卖点就写 `[]` |
 | script_usage | 是 | 列表，只能用 hook(开头抓人) pain(痛点) demo(演示) proof(证明) scene(场景) cta(行动号召) |
 | hook_score | 是 | 1–10 的整数，适合当开头的程度 |
 | risk_status | 是 | 可直接使用 / 需要人工确认 / 产品形态存疑 / 画面不可用 |

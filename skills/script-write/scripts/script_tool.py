@@ -96,13 +96,24 @@ def cmd_lint(a):
     sys.exit(0 if not problems else 1)
 
 
+def _library_first(argv):
+    """Allow --library anywhere on the command line (argparse wants it before the subcommand)."""
+    argv = list(argv)
+    for i, x in enumerate(argv):
+        if x == "--library" and i + 1 < len(argv):
+            return [x, argv[i + 1]] + argv[:i] + argv[i + 2:]
+        if x.startswith("--library="):
+            return [x] + argv[:i] + argv[i + 1:]
+    return argv
+
+
 def main():
     p = argparse.ArgumentParser(prog="script_tool.py", description="ReelCrew 编导")
     p.add_argument("--library")
     sub = p.add_subparsers(dest="cmd", required=True)
     sub.add_parser("stock")
     s = sub.add_parser("lint"); s.add_argument("script"); s.add_argument("--max-lines", type=int, default=12)
-    a = p.parse_args()
+    a = p.parse_args(_library_first(sys.argv[1:]))
     try:
         {"stock": cmd_stock, "lint": cmd_lint}[a.cmd](a)
     except act.Stop as e:

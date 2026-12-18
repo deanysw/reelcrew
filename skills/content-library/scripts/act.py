@@ -243,15 +243,21 @@ def cmd_doctor(a):
     checks["ok"] = checks["ffmpeg"] and checks["ffprobe"] and "shots_total" in checks
     if not (checks["ffmpeg"] and checks["ffprobe"]):
         checks["fix"] = "运行 act.py setup 自动安装 FFmpeg"
+    elif checks.get("products") in ([], ["示例产品"]):
+        checks["ok"] = False
+        checks["fix"] = "products.md 还是示例：先把「示例产品」换成你自己的产品名、外观和卖点，再开工"
     out(checks)
 
 
 def walk_videos(root):
+    rendered = set(load(data_dir(root) / "ledger.json", {}).get("renders", []))
     for p in sorted(root.rglob("*")):
         rel = p.relative_to(root)
         if rel.parts[0] == DATA or any(x.startswith(".") for x in rel.parts):
             continue
         if p.is_file() and p.suffix.lower() in VIDEO_EXT:
+            if (p.parent / "request.json").exists() or str(p.resolve()) in rendered:
+                continue  # AI 摄影师的需求文件夹、自己剪出来的成片，都不是素材
             yield p, rel.as_posix()
 
 
@@ -335,12 +341,13 @@ def cmd_pending(a):
 def validate_tag(t, products):
     errs = []
     for k in REQUIRED:
-        if t.get(k) in (None, "", []):
+        v = t.get(k)
+        if v is None or v == "" or (v == [] and k != "selling_points"):
             errs.append(f"缺少 {k}")
     if t.get("risk_status") not in RISK:
         errs.append(f"risk_status 只能是 {RISK}")
-    if t.get("product") not in products + ["未识别"]:
-        errs.append(f"product 必须是产品识别卡里的名字或「未识别」: {products}")
+    if t.get("product") not in products + ["未识别", "无产品"]:
+        errs.append(f"product 必须是产品识别卡里的名字、「无产品」（画面里本来就没有产品）或「未识别」: {products}")
     if t.get("product") == "未识别" and t.get("risk_status") == "可直接使用":
         errs.append("未识别的镜头不能标 可直接使用")
     hs = t.get("hook_score")
@@ -396,8 +403,12 @@ def cmd_tag(a):
 
 def uses_of(root):
     led = load(data_dir(root) / "ledger.json", {"uses": []})
-    c = {}
+    c, seen = {}, set()
     for u in led["uses"]:
+        key = (u["shot"], u.get("plan") or u.get("video"))
+        if key in seen:
+            continue  # 同一条视频出多个画幅，只算用一次
+        seen.add(key)
         c[u["shot"]] = c.get(u["shot"], 0) + 1
     return c
 
@@ -420,7 +431,7 @@ def cmd_find(a):
         t = s.get("tags")
         if s["status"] != "已打标" or not t:
             continue
-        if a.product and t["product"] != a.product:
+        if a.product and t["product"] not in (a.product, "无产品"):
             continue
         if a.usage and a.usage not in t["script_usage"]:
             continue
@@ -571,8 +582,9 @@ def cmd_render(a):
                 tpad = each - take
                 part = td / f"p{i:03d}_{j:02d}.mp4"
                 f = vf + (f",tpad=stop_mode=clone:stop_duration={tpad:.3f}" if tpad > 0.01 else "")
+                # -t must be an input option: as an output option it would cut off the freeze padding
                 subprocess.run(["ffmpeg", "-nostdin", "-v", "error", "-y", "-ss", f"{s['start']:.3f}",
-                                "-i", str(root / s["source"]), "-t", f"{take:.3f}", "-an", "-vf", f,
+                                "-t", f"{take:.3f}", "-i", str(root / s["source"]), "-an", "-vf", f,
                                 "-c:v", "libx264", "-preset", "veryfast", "-crf", "18", str(part)],
                                check=True, timeout=600)
                 parts.append(part)
@@ -625,14 +637,27 @@ def cmd_render(a):
                        str(dst)]
         subprocess.run(cmd, check=True, timeout=1800)
     final = duration(dst)
-    if abs(final - t) > 0.5:
+    vdur = float(subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries",
+                                 "stream=duration", "-of", "csv=p=0", str(dst)],
+                                capture_output=True, text=True).stdout.strip() or final)
+    if abs(final - t) > 0.5 or abs(vdur - t) > 0.5:
         raise Stop(f"成片时长 {final:.2f}s 与计划 {t:.2f}s 不符，请检查")
     if not a.no_ledger:
         with Lock(root):
             led = load(data_dir(root) / "ledger.json", {"schema": SCHEMA, "uses": []})
+            pid = plan.get("title") or Path(a.plan).stem
+            done = {(u["shot"], u.get("plan")) for u in led["uses"]}
             for ln in plan["lines"]:
                 for sid in ln["shots"]:
-                    led["uses"].append({"shot": sid, "video": dst.name, "at": now()})
+                    if (sid, pid) not in done:
+                        led["uses"].append({"shot": sid, "video": dst.name, "plan": pid, "at": now()})
+                        done.add((sid, pid))
+            save(data_dir(root) / "ledger.json", led)
+    with Lock(root):
+        led = load(data_dir(root) / "ledger.json", {"schema": SCHEMA, "uses": []})
+        outs = led.setdefault("renders", [])
+        if str(dst.resolve()) not in outs:
+            outs.append(str(dst.resolve()))
             save(data_dir(root) / "ledger.json", led)
     out({"ok": True, "video": str(dst), "seconds": round(final, 2), "size": f"{W}x{H}@{FPS}",
          "shots_used": sum(len(l["shots"]) for l in plan["lines"]),
@@ -650,6 +675,17 @@ def cmd_usage(a):
          "fresh": sum(1 for s in tagged if used.get(s["id"], 0) == 0),
          "used_up": sum(1 for s in tagged if used.get(s["id"], 0) >= cap),
          "top": sorted(({"id": k, "uses": v} for k, v in used.items()), key=lambda x: -x["uses"])[:10]})
+
+
+def _library_first(argv):
+    """Allow --library anywhere on the command line (argparse wants it before the subcommand)."""
+    argv = list(argv)
+    for i, x in enumerate(argv):
+        if x == "--library" and i + 1 < len(argv):
+            return [x, argv[i + 1]] + argv[:i] + argv[i + 2:]
+        if x.startswith("--library="):
+            return [x] + argv[:i] + argv[i + 1:]
+    return argv
 
 
 def main(argv=None):
@@ -676,7 +712,7 @@ def main(argv=None):
     s.add_argument("--overwrite", action="store_true"); s.add_argument("--no-ledger", action="store_true")
     s.add_argument("--format", help="画幅：9:16（默认）3:4 4:5 1:1 16:9 4:3，或 1080x1440"); s.add_argument("--fps", type=int)
     sub.add_parser("usage")
-    a = p.parse_args(argv)
+    a = p.parse_args(_library_first(sys.argv[1:] if argv is None else argv))
     if a.cmd == "init":
         a.library = a.library_path or a.library
         if not a.library:
