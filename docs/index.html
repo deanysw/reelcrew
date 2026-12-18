@@ -179,6 +179,18 @@ nav{position:sticky}
 .ddg i{flex:none;width:34px;height:34px;color:var(--acc)}.ddg i svg{width:34px;height:34px}
 @media(max-width:520px){nav .in{gap:18px}nav .in>a:not(:last-child):not([href$="crew.html"]){display:none}}
 .ddg b{display:block;font-size:15.5px;font-weight:600}.ddg span{display:block;color:var(--mute);font-size:13px}
+
+@media(max-width:600px){
+.grid5,.feat,.crews{display:flex!important;overflow-x:auto;scroll-snap-type:x mandatory;gap:12px;margin-inline:calc(-1*max(5vw,16px));padding:4px max(5vw,16px) 8px;scroll-padding-inline:max(5vw,16px);scrollbar-width:none;-webkit-overflow-scrolling:touch}
+.grid5::-webkit-scrollbar,.feat::-webkit-scrollbar,.crews::-webkit-scrollbar{display:none}
+.grid5>*,.feat>*,.crews>*{flex:0 0 78%;scroll-snap-align:start;margin-top:0!important}
+.crews>.crew.live{flex-basis:86%}
+.swipe{display:block!important}
+.formats{display:grid!important;grid-template-columns:repeat(3,minmax(0,1fr));gap:22px 8px;margin-top:36px}
+.fm{grid-template-rows:92px auto auto!important;gap:8px!important}.fm i{zoom:.56}.fm span{font-size:12px!important;line-height:1.4}
+.chat{gap:8px!important;margin-top:32px!important}.msg small{display:none}.msg .b{font-size:15px;padding:10px 15px}.msg.ai+.msg.me{margin-top:6px}
+}
+.swipe{display:none;margin-top:10px;font-size:13px;color:var(--mute);text-align:right}
 </style>
 <script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
 </head>
@@ -241,7 +253,7 @@ nav{position:sticky}
   <div class="wrap">
     <h2>七个岗位，一次到齐。</h2>
     <p class="lead" style="margin-top:18px">一支短视频团队该有的人，都给你配齐了。随叫随到，从不请假。</p>
-    <div class="grid5" id="members"></div>
+    <div class="grid5" id="members"></div><p class="swipe">左右滑动，看看全部 →</p>
   </div>
 </section>
 
@@ -256,7 +268,7 @@ nav{position:sticky}
       <div><em>AI 补镜头</em><h3>拍不到的，AI 来拍。</h3><p>户外、通勤、送礼这类场景拍不到？AI 摄影师直接生成。产品细节不让 AI 碰。</p></div>
       <div><em>配音</em><h3>哪句不顺，只重录哪句。</h3><p>配音按句生成，改了哪句只重配哪句，不花冤枉钱。推荐 ElevenLabs，也能用别的配音工具或真人录音。</p></div>
       <div class="big"><em>不挑 AI</em><h3>换个 AI，团队照常上班。</h3><p>Codex、Claude Code 都能直接用。换电脑、换 AI 助手，素材库和记录都还在。</p></div>
-    </div>
+    </div><p class="swipe">左右滑动，看看全部 →</p>
   </div>
 </section>
 
