@@ -24,6 +24,11 @@ json.dump({"voice":"script","lines":[{"text":"Line one.","shots":[ids[0]]},{"tex
 PY
 $A tag --file "$T/work/tags.json" >/dev/null
 printf "Line one.\nLine two.\n" > "$T/work/script.txt"
+W="python3 $here/skills/script-write/scripts/script_tool.py"
+$W stock >/dev/null
+$W lint "$T/work/script.txt" >/dev/null
+printf "The best charger ever.\nOnly 99 dollars.\n" > "$T/work/bad.txt"
+if $W lint "$T/work/bad.txt" >/dev/null; then echo "lint should fail"; exit 1; fi
 $V make "$T/work/script.txt" --voice demo --dry-run >/dev/null
 $A check "$T/work/plan.json" >/dev/null
 $A render "$T/work/plan.json" --out "$T/work/out.mp4" >/dev/null

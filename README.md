@@ -4,13 +4,13 @@
 
 > ReelCrew 是 **Crew 系列**的第一支 AI 团队。
 
-> AI 短视频团队 · 6 位 AI 成员，把原始素材变成能直接发 TikTok、抖音、小红书、Reels、Shorts、视频号的短视频
+> AI 短视频团队 · 7 位 AI 成员，把原始素材变成能直接发 TikTok、抖音、小红书、Reels、Shorts、视频号的短视频
 
-7 个开箱即用的 AI Skill，把「一堆原始视频」变成「能直接发的短视频」。竖屏、方形、横屏都行，按平台选画幅。
+8 个开箱即用的 AI Skill，把「一堆原始视频」变成「能直接发的短视频」。竖屏、方形、横屏都行，按平台选画幅。
 适用于 Codex、Claude Code 等支持 Skill 的 AI 助手。素材放在哪都行：本机文件夹、移动硬盘、NAS、网盘同步目录。
 
 ```
-原始素材 → 剪辑助理 → 场记 → 配音师 → 分镜师 →（缺镜头）AI 摄影师 → 剪辑师 → 短视频成片
+原始素材 → 剪辑助理 → 场记 → 编导 → 配音师 → 分镜师 →（缺镜头）AI 摄影师 → 剪辑师 → 短视频成片
 ```
 
 | 成员 | Skill | 做什么 |
@@ -18,6 +18,7 @@
 | 素材管理 | `content-library` | 把任意文件夹变成素材库；找镜头、看用量 |
 | 剪辑助理 | `shot-split` | 按画面变化把原片切成镜头，生成三帧预览图 |
 | 场记 | `shot-tag` | AI 看图写标签：画面、产品、用途、能不能用 |
+| 编导 | `script-write` | 按产品信息和参考爆款写台词，一次三个角度；不编参数，避开违规词 |
 | 配音师 | `voiceover` | 脚本逐句生成配音：推荐 ElevenLabs，也能用免费系统语音或导入任何配音/真人录音 |
 | 分镜师 | `script-match` | 每句台词挑最合适、没用满的镜头，写剪辑计划 |
 | AI 摄影师 | `ai-shot` | 缺镜头时用 AI 视频模型生成：推荐 Seedance，也支持视频工具 MCP（如 LibTV）或手动导入 |
@@ -40,9 +41,10 @@ cd reelcrew && ./install.sh     # 装到 ~/.codex/skills 和/或 ~/.claude/skill
 1. 「用 content-library 把 `~/Videos/素材` 设成素材库」→ 然后在 `.reelcrew/products.md` 写清你的产品长什么样
 2. 「用 shot-split 把新素材拆条」
 3. 「用 shot-tag 把待打标镜头都打完」
-4. 「用 voiceover 给 script.txt 配音，先试跑」
-5. 「用 script-match 给这个脚本选镜头」
-6. 「用 auto-edit 出片」
+4. 「用 script-write 给我的产品写三版 TikTok 脚本」
+5. 「用 voiceover 给 script.txt 配音，先试跑」
+6. 「用 script-match 给这个脚本选镜头」
+7. 「用 auto-edit 出片」
 
 ## 画幅
 
