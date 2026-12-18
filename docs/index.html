@@ -1,0 +1,352 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ReelCrew · 一个人，就是一支短视频团队</title>
+<meta property="og:title" content="ReelCrew · 一个人，就是一支短视频团队">
+<meta property="og:description" content="7 位 AI 成员，从整理素材、写脚本、配音、配镜头、补镜头到剪辑一条龙。开源免费。">
+<meta name="description" content="7 位 AI 成员，从整理素材、写脚本、配音、配镜头、补镜头到剪辑一条龙。开源免费。">
+
+
+<style>
+:root{color-scheme:light dark;
+--bg:light-dark(#ffffff,#000000);--ink:light-dark(#1d1d1f,#f5f5f7);--mute:light-dark(#6e6e73,#a1a1a6);
+--soft:light-dark(#f5f5f7,#161617);--line:light-dark(#d2d2d7,#2c2c2e);--acc:light-dark(#0071e3,#2997ff);--acc2:light-dark(#e8f1fc,#0b2340);
+--card:light-dark(#ffffff,#1c1c1e)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:72px;scroll-behavior:smooth}
+@media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}*{transition:none!important;animation:none!important}}
+body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.6 Inter,"Noto Sans SC","PingFang SC","Microsoft YaHei",system-ui,sans-serif;overflow-x:clip;-webkit-font-smoothing:antialiased}
+.band{padding-block:clamp(56px,8vw,120px);padding-inline:max(5vw,16px)}
+.wrap{max-width:1120px;margin:0 auto}
+.soft{background:var(--soft)}
+h1,h2,h3{margin:0;font-weight:700;letter-spacing:-.02em;line-height:1.08}
+h1{font-size:clamp(40px,7vw,80px);font-weight:900}
+h2{font-size:clamp(32px,4.6vw,52px)}
+h3{font-size:21px;line-height:1.3}
+p{margin:0}
+.lead{font-size:clamp(19px,2.2vw,24px);color:var(--mute);line-height:1.45;max-width:36em}
+.sub{color:var(--mute)}
+a{color:var(--acc);text-decoration:none}
+code{font:14px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace;overflow-wrap:anywhere}
+nav{position:sticky;top:0;z-index:9;background:color-mix(in srgb,var(--bg) 80%,transparent);backdrop-filter:saturate(180%) blur(20px);-webkit-backdrop-filter:saturate(180%) blur(20px);border-bottom:1px solid var(--line)}
+nav .in{max-width:1120px;margin:0 auto;display:flex;gap:28px;align-items:center;padding:0 max(5vw,16px);height:52px;overflow-x:auto;white-space:nowrap;font-size:14px}
+nav b{font-weight:600;margin-right:auto;flex:none}
+nav a{color:var(--ink);opacity:.8;flex:none}
+nav a:hover{opacity:1}
+.hero{text-align:center;padding-bottom:0}
+.hero h1{margin-top:18px}
+.hero .lead{margin:22px auto 0}
+.pill{display:inline-block;font-size:14px;color:var(--acc);font-weight:600}
+.cta{display:flex;gap:14px;justify-content:center;flex-wrap:wrap;margin-top:30px}
+.btn{display:inline-flex;align-items:center;min-height:44px;padding:0 22px;border-radius:980px;background:var(--acc);color:#fff;font-weight:500;font-size:16px}
+.btn.ghost{background:none;color:var(--acc);border:1px solid var(--acc)}
+.stage{margin:clamp(40px,6vw,72px) auto 0;max-width:1120px}
+.stage svg{width:100%;height:auto;display:block}
+.grid5{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:16px;margin-top:48px}
+@media(max-width:980px){.grid5{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:520px){.grid5{grid-template-columns:minmax(0,1fr)}}
+.mem{background:var(--soft);border-radius:22px;padding:26px 22px 24px;display:flex;flex-direction:column;gap:10px}
+.mem svg{width:44px;height:44px;color:var(--acc)}
+.mem h3{margin-top:6px}
+.mem p{color:var(--mute);font-size:15px;line-height:1.5}
+.mem code{color:var(--mute);font-size:12.5px;margin-top:auto;padding-top:10px}
+.you{margin-top:16px;border-radius:22px;background:var(--acc);color:#fff;padding:22px 26px;display:flex;flex-wrap:wrap;gap:8px 28px;align-items:baseline}
+.you b{font-size:21px}
+.you span{opacity:.9}
+.steps{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:32px;margin-top:48px;counter-reset:s}
+@media(max-width:860px){.steps{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:480px){.steps{grid-template-columns:minmax(0,1fr)}}
+.steps div{border-top:2px solid var(--ink);padding-top:18px}
+.steps div::before{counter-increment:s;content:counter(s);display:block;font-size:44px;font-weight:700;line-height:1;margin-bottom:14px;color:var(--acc)}
+.steps p{color:var(--mute);font-size:15.5px;margin-top:8px}
+.flow{display:flex;flex-direction:column;gap:20px;margin-top:48px}
+.step{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,7fr);gap:clamp(20px,4vw,56px);border-radius:28px;padding:clamp(24px,4vw,44px);background:var(--soft)}
+@media(max-width:820px){.step{grid-template-columns:minmax(0,1fr)}}
+.step .who{display:flex;align-items:center;gap:12px;color:var(--acc);font-weight:600;font-size:15px}
+.step .who svg{width:28px;height:28px}
+.step h3{font-size:clamp(24px,3vw,32px);margin-top:12px;letter-spacing:-.02em}
+.step .tip{color:var(--mute);margin-top:12px;font-size:15.5px}
+.say{position:relative;background:var(--card);border-radius:16px;padding:18px 20px 18px;font-size:16px;line-height:1.6}
+.say small{display:block;color:var(--mute);font-size:13px;margin-bottom:6px}
+.say .q{white-space:pre-wrap}
+.copy{position:absolute;top:10px;right:10px;min-height:36px;min-width:64px;border:0;border-radius:980px;background:var(--ink);color:var(--bg);font:500 13px Inter,sans-serif;cursor:pointer;padding:0 14px}
+.copy:focus-visible,.btn:focus-visible,nav a:focus-visible{outline:3px solid var(--acc);outline-offset:3px}
+.say .q{padding-right:72px;display:block}
+.dl{display:grid;grid-template-columns:auto minmax(0,1fr);gap:8px 14px;margin-top:18px;font-size:15.5px}
+.dl dt{color:var(--mute);white-space:nowrap}
+.dl dd{margin:0}
+.day{margin-top:48px;display:flex;flex-direction:column;gap:14px}
+.row{display:grid;grid-template-columns:110px minmax(0,1fr);gap:20px;align-items:center}
+@media(max-width:560px){.row{grid-template-columns:minmax(0,1fr);gap:6px}}
+.row .t{font-weight:600}
+.bar{border-radius:14px;padding:14px 18px;display:flex;flex-wrap:wrap;gap:4px 14px;align-items:baseline}
+.bar.me{background:var(--acc);color:#fff}
+.bar.ai{background:var(--acc2)}
+.bar small{opacity:.8;font-size:14px}
+.legend{display:flex;gap:22px;margin-top:22px;font-size:14px;color:var(--mute);flex-wrap:wrap}
+.legend i{display:inline-block;width:12px;height:12px;border-radius:4px;margin-right:6px;vertical-align:-1px}
+.cfg{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:16px;margin-top:48px}
+.cfg div{border-radius:22px;padding:24px;background:var(--soft)}
+.cfg b{font-size:19px;display:block}
+.cfg p{color:var(--mute);font-size:15px;margin-top:8px}
+.cfg code{display:inline-block;margin-top:12px;color:var(--acc);font-size:13px}
+.two{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:clamp(32px,5vw,72px);margin-top:48px}
+@media(max-width:860px){.two{grid-template-columns:minmax(0,1fr)}}
+.rules,.fix{list-style:none;margin:0;padding:0}
+.rules li{padding:16px 0;border-bottom:1px solid var(--line);display:grid;grid-template-columns:84px minmax(0,1fr);gap:16px}
+.rules li b{font-weight:600}
+.rules li span{color:var(--mute);font-size:15.5px}
+.fix li{padding:16px 0;border-bottom:1px solid var(--line)}
+.fix li b{display:block;font-weight:600}
+.fix li span{color:var(--mute);font-size:15.5px}
+.scroll{overflow-x:auto;margin-top:40px}
+table{width:100%;border-collapse:collapse;font-size:15px}
+th,td{text-align:left;padding:14px 12px;border-bottom:1px solid var(--line);vertical-align:top}
+th{color:var(--mute);font-weight:500;font-size:13.5px}
+td code{color:var(--acc)}
+footer{text-align:center}
+footer h2{font-size:clamp(36px,6vw,64px);font-weight:900}
+footer p{margin-top:16px}
+@media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;white-space:normal;color:var(--mute)}.stack td:empty{display:none}}
+
+.kicker{font-size:15px;font-weight:600;color:var(--acc)}
+.center{text-align:center}.center .lead{margin-inline:auto}
+.stats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:24px;text-align:center}
+@media(max-width:760px){.stats{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.stats b{display:block;font-size:clamp(44px,6vw,72px);font-weight:900;letter-spacing:-.03em;line-height:1;background:linear-gradient(135deg,#5ac8fa,var(--acc));-webkit-background-clip:text;background-clip:text;color:transparent}
+.stats span{display:block;margin-top:10px;color:var(--mute);font-size:15px}
+.feat{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:18px;margin-top:48px}
+@media(max-width:900px){.feat{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:560px){.feat{grid-template-columns:minmax(0,1fr)}}
+.feat div{background:var(--soft);border-radius:28px;padding:32px 28px;min-height:220px;display:flex;flex-direction:column;gap:10px}
+.soft .feat div{background:var(--card)}
+.feat .big{grid-column:span 2;background:linear-gradient(135deg,#0a84ff,#5e5ce6);color:#fff}
+@media(max-width:560px){.feat .big{grid-column:auto}}
+.feat .big p{color:rgba(255,255,255,.85)}
+.feat em{font-style:normal;font-size:13px;font-weight:600;color:var(--acc);letter-spacing:.02em}
+.feat .big em{color:#fff;opacity:.8}
+.feat h3{font-size:clamp(22px,2.4vw,28px);letter-spacing:-.02em}
+.feat p{color:var(--mute);font-size:15.5px}
+.chat{max-width:760px;margin:48px auto 0;display:flex;flex-direction:column;gap:14px}
+.chat{text-align:left}
+.msg{display:flex;flex-direction:column;gap:6px}
+.msg.me{align-items:flex-end}
+.msg .b{max-width:85%;padding:12px 18px;border-radius:22px;font-size:16px;line-height:1.5}
+.msg.me .b{background:var(--acc);color:#fff;border-bottom-right-radius:6px}
+.msg.ai .b{background:var(--card);border-bottom-left-radius:6px}
+.msg small{color:var(--mute);font-size:12.5px;padding-inline:8px}
+.formats{display:flex;flex-wrap:wrap;gap:clamp(18px,3vw,40px);justify-content:center;align-items:flex-start;margin-top:56px}
+.fm{display:grid;grid-template-rows:160px auto auto;justify-items:center;align-content:start;gap:12px}
+.fm i{align-self:end}
+h1,h2,h3{text-wrap:balance}p,.lead,.fm span{text-wrap:pretty}
+.fm i{display:block;border-radius:14px;background:linear-gradient(160deg,#5ac8fa,var(--acc));box-shadow:0 10px 30px color-mix(in srgb,var(--acc) 25%,transparent)}
+.fm b{font-size:18px}
+.fm span{color:var(--mute);font-size:13.5px;text-align:center;max-width:12em}
+.works{display:flex;flex-wrap:wrap;gap:12px;justify-content:center;margin-top:28px}
+.works span{border:1px solid var(--line);border-radius:980px;padding:8px 18px;font-size:15px}
+.dark{background:#000;color:#f5f5f7}
+.dark .lead{color:#a1a1a6}
+.term{max-width:720px;margin:40px auto 0;background:#1c1c1e;border-radius:20px;padding:22px 24px;text-align:left;position:relative}
+.term .dots{display:flex;gap:7px;margin-bottom:16px}.term .dots i{width:12px;height:12px;border-radius:50%;background:#3a3a3c}
+.term pre{margin:0;font:15px/1.8 ui-monospace,SFMono-Regular,Menlo,monospace;color:#f5f5f7;white-space:pre;overflow-x:auto}
+@media(max-width:520px){.term pre{font-size:11.5px}.term{padding:20px 16px}}
+.term pre .c{color:#8e8e93}
+.term .copy{background:#f5f5f7;color:#000}
+.dark .btn.ghost{color:#2997ff;border-color:#2997ff}
+.soft .mem{background:var(--card)}
+.one{white-space:nowrap;font-size:clamp(22px,6.2vw,76px)!important}
+footer h2.one{font-size:clamp(20px,5vw,56px)!important}
+.mem.me0{background:linear-gradient(135deg,#0a84ff,#5e5ce6)!important;color:#fff}.mem.me0 svg,.mem.me0 .role,.mem.me0 p{color:#fff}.mem.me0 p{opacity:.85}
+.mem .role{color:var(--acc);font-weight:600;font-size:14px;margin-top:8px}
+.mem h3{margin-top:0!important;font-size:20px;line-height:1.35}
+a.mem{color:inherit;transition:transform .2s}a.mem:hover{transform:translateY(-3px)}
+.mem .more{color:var(--acc);font-size:14px;margin-top:auto;padding-top:8px}
+
+nav{position:sticky}
+.dd{background:none;border:0;font:inherit;color:var(--ink);opacity:.8;cursor:pointer;padding:0;flex:none;display:inline-flex;align-items:center;gap:4px}
+.dd:hover,.dd[aria-expanded=true]{opacity:1}
+.dd svg{width:10px;height:10px;transition:transform .2s}.dd[aria-expanded=true] svg{transform:rotate(180deg)}
+.dd:focus-visible{outline:3px solid var(--acc);outline-offset:3px}
+.ddp{position:absolute;left:0;right:0;top:100%;background:color-mix(in srgb,var(--bg) 94%,transparent);backdrop-filter:saturate(180%) blur(20px);-webkit-backdrop-filter:saturate(180%) blur(20px);border-bottom:1px solid var(--line);padding:22px max(5vw,16px) 26px;box-shadow:0 20px 40px rgba(0,0,0,.06)}
+.ddp[hidden]{display:none}
+.ddp>small{display:block;max-width:1120px;margin:0 auto 10px;color:var(--mute);font-size:12.5px}
+.ddg{max-width:1120px;margin:0 auto;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px}
+@media(max-width:980px){.ddg{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:600px){.ddg{grid-template-columns:minmax(0,1fr)}}
+.ddg a{display:flex;gap:14px;align-items:center;padding:12px 14px;border-radius:14px;color:var(--ink);opacity:1}
+.ddg a:hover,.ddg a.on{background:var(--soft)}
+.ddg i{flex:none;width:34px;height:34px;color:var(--acc)}.ddg i svg{width:34px;height:34px}
+@media(max-width:520px){nav .in>a:not(:last-child){display:none}}
+.ddg b{display:block;font-size:15.5px;font-weight:600}.ddg span{display:block;color:var(--mute);font-size:13px}
+</style>
+<script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+</head>
+<body>
+<nav><div class="in"><b>ReelCrew</b><button class="dd" id="ddb" type="button" aria-expanded="false" aria-controls="ddp">团队<svg viewBox="0 0 10 10" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M2 3.5l3 3 3-3"/></svg></button><a href="#features">亮点</a><a href="#how">怎么用</a><a href="#formats">平台</a><a href="#get" style="color:var(--acc);opacity:1;font-weight:600">免费获取</a></div><div class="ddp" id="ddp" hidden><small>七个岗位，点进去看看各自做什么</small><div class="ddg"><a href="roles/assistant.html"><i><svg viewBox="0 0 44 44" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="10" width="32" height="24" rx="4"/><path d="M6 17h32M6 27h32M22 6v32"/></svg></i><div><b>剪辑助理</b><span>几十条原片，几分钟理清。</span></div></a><a href="roles/logger.html"><i><svg viewBox="0 0 44 44" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M8 8h14l16 16-14 14L8 22z"/><circle cx="16" cy="16" r="3"/></svg></i><div><b>场记</b><span>每个镜头，都记得清清楚楚。</span></div></a><a href="roles/director.html"><i><svg viewBox="0 0 44 44" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M28 7l9 9L17 36H8v-9z"/><path d="M24 11l9 9"/></svg></i><div><b>编导</b><span>三版脚本，你挑一版。</span></div></a><a href="roles/voice.html"><i><svg viewBox="0 0 44 44" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><path d="M8 19v6M15 12v20M22 16v12M29 8v28M36 18v8"/></svg></i><div><b>配音师</b><span>张口就来，逐句可改。</span></div></a><a href="roles/storyboard.html"><i><svg viewBox="0 0 44 44" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="6" width="14" height="14" rx="3"/><rect x="24" y="6" width="14" height="14" rx="3"/><rect x="6" y="24" width="14" height="14" rx="3"/><path d="M25 31l5 5 9-10"/></svg></i><div><b>分镜师</b><span>每句台词，配上对的画面。</span></div></a><a href="roles/ai-camera.html"><i><svg viewBox="0 0 44 44" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="13" width="26" height="20" rx="4"/><path d="M31 20l8-4v14l-8-4"/><path d="M15 4v6M12 7h6M24 4v3M22.5 5.5h3"/></svg></i><div><b>AI 摄影师</b><span>缺的镜头，AI 现拍。</span></div></a><a href="roles/editor.html"><i><svg viewBox="0 0 44 44" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M6 12h12M22 12h16M6 22h20M30 22h8M6 32h6M16 32h22"/></svg></i><div><b>剪辑师</b><span>一键成片，多平台同出。</span></div></a></div></div></nav>
+
+<section class="band hero">
+  <div class="wrap">
+    <span class="pill">Crew 系列 · 短视频团队</span>
+    <h1 class="one">一个人，就是一支短视频团队。</h1>
+    <p class="lead">7 位 AI 成员，从整理素材、写脚本、配音、配镜头、补镜头到剪辑一条龙，直接出 TikTok、抖音、小红书的成片。你只管拍，和拍板。</p>
+    <div class="cta"><a class="btn" href="https://github.com/deanysw/reelcrew">在 GitHub 免费获取</a><a class="btn ghost" href="#how">看看怎么用</a></div>
+  </div>
+  <div class="stage">
+    <svg viewBox="0 0 1120 440" role="img" aria-label="ReelCrew 剪辑台：台词、镜头、配音、配乐自动对齐，右侧预览成片"><defs>
+<linearGradient id="t1" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ffd6a5"/><stop offset="1" stop-color="#ff9f68"/></linearGradient>
+<linearGradient id="t2" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#b8e0d2"/><stop offset="1" stop-color="#6cc1a5"/></linearGradient>
+<linearGradient id="t3" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#cdb4db"/><stop offset="1" stop-color="#9d7cc6"/></linearGradient>
+<linearGradient id="t4" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#a2d2ff"/><stop offset="1" stop-color="#5aa9f5"/></linearGradient>
+<linearGradient id="scr" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#5ac8fa"/><stop offset="1" stop-color="#0071e3"/></linearGradient>
+<linearGradient id="beamx" x1="0" x2="1"><stop offset="0" stop-color="#0071e3" stop-opacity="0"/><stop offset="1" stop-color="#0071e3" stop-opacity=".9"/></linearGradient>
+</defs><rect width="1120" height="440" rx="36" fill="#f5f5f7"/>
+<g transform="translate(60,40)">
+<rect width="1000" height="360" rx="20" fill="#fff" stroke="#d2d2d7"/>
+<circle cx="24" cy="22" r="6" fill="#ff5f57"/><circle cx="44" cy="22" r="6" fill="#febc2e"/><circle cx="64" cy="22" r="6" fill="#28c840"/>
+<text x="500" y="27" text-anchor="middle" font-size="13" fill="#6e6e73">ReelCrew · 新品开箱 v1</text>
+<g transform="translate(760,50)"><rect width="110" height="196" rx="18" fill="#1d1d1f"/><rect x="5" y="5" width="100" height="186" rx="14" fill="url(#scr)"/><path d="M44 84 l26 15 -26 15z" fill="#fff" opacity=".9"/><text x="55" y="162" text-anchor="middle" font-size="13" font-weight="700" fill="#fff">一个就够了</text></g>
+<g font-size="14" fill="#1d1d1f" font-family="Inter,'Noto Sans SC',sans-serif">
+<text x="30" y="80" font-weight="600">台词</text>
+<rect x="110" y="62" width="180" height="28" rx="8" fill="#e8f1fc"/><text x="122" y="81" fill="#0071e3">别再带三个充电器</text>
+<rect x="296" y="62" width="150" height="28" rx="8" fill="#e8f1fc"/><text x="308" y="81" fill="#0071e3">一个就够了</text>
+<rect x="452" y="62" width="240" height="28" rx="8" fill="#e8f1fc"/><text x="464" y="81" fill="#0071e3">现在下单，今天就到</text>
+<text x="30" y="132" font-weight="600">镜头</text>
+<rect x="110" y="110" width="88" height="40" rx="8" fill="url(#t1)"/><rect x="202" y="110" width="88" height="40" rx="8" fill="url(#t2)"/>
+<rect x="296" y="110" width="150" height="40" rx="8" fill="url(#t4)"/>
+<rect x="452" y="110" width="120" height="40" rx="8" fill="url(#t3)"/><rect x="576" y="110" width="116" height="40" rx="8" fill="url(#t1)"/>
+<text x="30" y="190" font-weight="600">配音</text>
+<g fill="#0071e3"><path d="M110 185h582" stroke="#0071e3" stroke-opacity=".15" stroke-width="30"/>
+</g>
+<g stroke="#0071e3" stroke-width="3" stroke-linecap="round" id="wave"></g>
+<text x="30" y="242" font-weight="600">配乐</text>
+<rect x="110" y="228" width="582" height="22" rx="6" fill="#d2d2d7" opacity=".6"/>
+</g>
+<line x1="380" y1="50" x2="380" y2="270" stroke="#ff3b30" stroke-width="2"/>
+<g transform="translate(30,296)"><rect width="940" height="46" rx="12" fill="#f5f5f7"/><text x="18" y="29" font-size="14" fill="#1d1d1f" font-family="Inter,'Noto Sans SC',sans-serif">✓ 分镜师已为 3 句台词配好 5 个镜头　✓ 配音 7.2 秒　✓ 输出 9:16 · 3:4 · 16:9</text></g>
+</g></svg>
+  </div>
+</section>
+
+<section class="band">
+  <div class="wrap stats">
+    <div><b>7</b><span>个 AI 岗位，一次配齐</span></div>
+    <div><b>6</b><span>句话，从素材到成片</span></div>
+    <div><b>1</b><span>份素材，多个平台同时出片</span></div>
+    <div><b>0</b><span>元，开源免费</span></div>
+  </div>
+</section>
+
+<section class="band soft" id="crew">
+  <div class="wrap">
+    <h2>七个岗位，一次到齐。</h2>
+    <p class="lead" style="margin-top:18px">一支短视频团队该有的人，都给你配齐了。随叫随到，从不请假。</p>
+    <div class="grid5" id="members"></div>
+  </div>
+</section>
+
+<section class="band" id="features">
+  <div class="wrap">
+    <h2>不只是剪辑工具。<br>是一整条流水线。</h2>
+    <div class="feat">
+      <div class="big"><em>任意文件夹</em><h3>团队跟着素材走。</h3><p>电脑、移动硬盘、NAS、网盘都行。全组共用一个素材库，谁拍的、用过几次，大家看到的都一样，多人同时用也不会乱。</p></div>
+      <div><em>看得懂画面</em><h3>每个镜头都有身份证。</h3><p>拍的是什么、在哪拍、能证明哪个卖点、适合放开头还是结尾，全都记下来。认不准的，标出来让你看，绝不瞎猜。</p></div>
+      <div><em>编导</em><h3>开口就是卖点。</h3><p>照着你的商品和同类爆款写带货脚本，一次三个角度。参数、价格只用你登记过的。</p></div>
+      <div><em>台词对画面</em><h3>画面不会跑题。</h3><p>每句台词都配上真正对应的画面，不拿差不多的凑数。缺的镜头，列进补拍清单。</p></div>
+      <div><em>AI 补镜头</em><h3>拍不到的，AI 来拍。</h3><p>户外、通勤、送礼这类场景拍不到？AI 摄影师直接生成。产品细节不让 AI 碰。</p></div>
+      <div><em>配音</em><h3>哪句不顺，只重录哪句。</h3><p>配音按句生成，改了哪句只重配哪句，不花冤枉钱。推荐 ElevenLabs，也能用别的配音工具或真人录音。</p></div>
+      <div class="big"><em>不挑 AI</em><h3>换个 AI，团队照常上班。</h3><p>Codex、Claude Code 都能直接用。换电脑、换 AI 助手，素材库和记录都还在。</p></div>
+    </div>
+  </div>
+</section>
+
+<section class="band soft" id="how">
+  <div class="wrap center">
+    <h2>像跟同事说话一样出片。</h2>
+    <p class="lead" style="margin-top:18px">不用学剪辑软件，不用记命令。打开 AI 助手，说六句话。</p>
+    <div class="chat" id="chat"></div>
+  </div>
+</section>
+
+<section class="band" id="formats">
+  <div class="wrap center">
+    <h2>为每个平台，出对的尺寸。</h2>
+    <p class="lead" style="margin-top:18px">同一条视频，换个尺寸，就能发另一个平台。</p>
+    <div class="formats">
+      <div class="fm"><i style="width:90px;height:160px"></i><b>9:16</b><span>TikTok · 抖音 · 快手 · Reels · Shorts · 视频号</span></div>
+      <div class="fm"><i style="width:105px;height:140px"></i><b>3:4</b><span>小红书</span></div>
+      <div class="fm"><i style="width:112px;height:140px"></i><b>4:5</b><span>Instagram 信息流</span></div>
+      <div class="fm"><i style="width:120px;height:120px"></i><b>1:1</b><span>方形帖子 · 商品视频</span></div>
+      <div class="fm"><i style="width:192px;height:108px"></i><b>16:9</b><span>B 站 · YouTube</span></div>
+    </div>
+    <div class="works"><span>Codex</span><span>Claude Code</span><span>macOS</span><span>Windows</span><span>Linux</span></div>
+  </div>
+</section>
+
+<section class="band dark" id="get">
+  <div class="wrap center">
+    <h2>两行命令，团队到岗。</h2>
+    <p class="lead" style="margin:18px auto 0">开源、免费、MIT 协议。缺什么软件，它会自己装。</p>
+    <div class="term"><div class="dots"><i></i><i></i><i></i></div><button class="copy" id="cp" type="button">复制</button><pre id="cmd"><span class="c"># 下载并安装 ReelCrew</span>
+git clone https://github.com/deanysw/reelcrew.git
+cd reelcrew && ./install.sh</pre></div>
+    <div class="cta"><a class="btn" href="https://github.com/deanysw/reelcrew">去 GitHub</a></div>
+  </div>
+</section>
+
+<footer class="band">
+  <div class="wrap">
+    <span class="pill">Crew 系列</span>
+    <h2 class="one" style="margin-top:14px">一个人，就是一支短视频团队。</h2>
+    <p class="lead" style="margin:16px auto 0">ReelCrew 是 Crew 系列的第一支 AI 团队。</p>
+  </div>
+</footer>
+
+<script>
+{
+{const g=document.getElementById('wave');let d='';for(let x=112;x<690;x+=6){const h=4+Math.abs(Math.sin(x/9)*Math.cos(x/31))*22;d+=`<line x1="${x}" y1="${185-h/2}" x2="${x}" y2="${185+h/2}"/>`}g.innerHTML=d}
+const ic={
+ai:'<svg viewBox="0 0 44 44" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="13" width="26" height="20" rx="4"/><path d="M31 20l8-4v14l-8-4"/><path d="M15 4v6M12 7h6M24 4v3M22.5 5.5h3"/></svg>',
+cut:'<svg viewBox="0 0 44 44" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="10" width="32" height="24" rx="4"/><path d="M6 17h32M6 27h32M22 6v32"/></svg>',
+tag:'<svg viewBox="0 0 44 44" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M8 8h14l16 16-14 14L8 22z"/><circle cx="16" cy="16" r="3"/></svg>',
+voice:'<svg viewBox="0 0 44 44" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><path d="M8 19v6M15 12v20M22 16v12M29 8v28M36 18v8"/></svg>',
+match:'<svg viewBox="0 0 44 44" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="6" width="14" height="14" rx="3"/><rect x="24" y="6" width="14" height="14" rx="3"/><rect x="6" y="24" width="14" height="14" rx="3"/><path d="M25 31l5 5 9-10"/></svg>',
+edit:'<svg viewBox="0 0 44 44" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M6 12h12M22 12h16M6 22h20M30 22h8M6 32h6M16 32h22"/></svg>',
+write:'<svg viewBox="0 0 44 44" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M28 7l9 9L17 36H8v-9z"/><path d="M24 11l9 9"/></svg>',
+you:'<svg viewBox="0 0 44 44" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><circle cx="22" cy="15" r="7"/><path d="M8 38c2-8 8-12 14-12s12 4 14 12"/></svg>'};
+const M=[
+['cut','剪辑助理','几十条原片，几分钟理清。','自动找出每个镜头，不漏一个。'],
+['tag','场记','每个镜头，都记得清清楚楚。','拍了什么、用在哪，一搜就有。'],
+['write','编导','三版脚本，你挑一版。','照着产品和爆款写，不编参数。'],
+['voice','配音师','张口就来，逐句可改。','哪句不满意，只重配那一句。'],
+['match','分镜师','每句台词，配上对的画面。','缺什么镜头，提前告诉你补拍。'],
+['ai','AI 摄影师','缺的镜头，AI 现拍。','拍不到的场景，直接生成补上。'],
+['edit','剪辑师','一键成片，多平台同出。','字幕、配乐、节奏，一次到位。']];
+const L={"cut": "assistant", "tag": "logger", "write": "director", "voice": "voice", "match": "storyboard", "ai": "ai-camera", "edit": "editor"};
+document.getElementById('members').innerHTML=M.map(m=>`<a class="mem" href="roles/${L[m[0]]}.html">${ic[m[0]]}<small class="role">${m[1]}</small><h3>${m[2].replace('，','，<br>')}</h3><p>${m[3]}</p><span class="more">了解更多 ›</span></a>`).join('')+`<a class="mem me0" href="#get">${ic.you}<small class="role">你</small><h3>你只管拍，<br>和拍板。</h3><p>拍素材、挑脚本、看成片，剩下的交给团队。</p><span class="more" style="color:#fff">现在组队 ›</span></a>`;
+const C=[
+['me','「新品素材」文件夹里有新拍的，帮我理一下。'],
+['ai','剪辑助理：3 条原片理出 42 个镜头。'],
+['me','把每个镜头都记录好。'],
+['ai','场记：40 个可以直接用，2 个产品没认准，请你看一眼。'],
+['me','给新品写三版 TikTok 脚本，参考这两条爆款。'],
+['ai','编导：三版写好了：痛点、场景、对比，你挑一版。'],
+['me','用第二版，先配音。'],
+['ai','配音师：8 句配好了，一共 24 秒。'],
+['me','给每句台词配上画面，缺的让 AI 补。'],
+['ai','分镜师：7 句配好了；第 5 句缺「周末露营」的画面。'],
+['ai','AI 摄影师：露营镜头已生成，5 秒，已收进素材库，第 5 句补齐。'],
+['me','出一版小红书，再出一版抖音。'],
+['ai','剪辑师：两条成片已经好了，带字幕和配乐。']];
+document.getElementById('chat').innerHTML=C.map(c=>`<div class="msg ${c[0]}"><small>${c[0]=='me'?'你':'ReelCrew'}</small><div class="b">${c[1]}</div></div>`).join('');
+document.getElementById('cp').addEventListener('click',async e=>{const b=e.currentTarget;try{await navigator.clipboard.writeText('git clone https://github.com/deanysw/reelcrew.git\ncd reelcrew && ./install.sh');b.textContent='已复制'}catch{b.textContent='请手动复制'}setTimeout(()=>b.textContent='复制',1600)});
+}
+</script>
+<script>{const b=document.getElementById('ddb'),p=document.getElementById('ddp');let t;const set=o=>{clearTimeout(t);p.hidden=!o;b.setAttribute('aria-expanded',o)};
+const hov=matchMedia('(hover:hover)').matches;b.addEventListener('click',e=>{e.stopPropagation();set(hov?true:p.hidden)});
+if(hov){[b,p].forEach(el=>{el.addEventListener('mouseenter',()=>set(true));el.addEventListener('mouseleave',()=>{t=setTimeout(()=>set(false),180)})})}
+document.addEventListener('click',e=>{if(!p.contains(e.target))set(false)});document.addEventListener('keydown',e=>{if(e.key==='Escape'){set(false);b.focus()}})}</script>
+</body>
+</html>

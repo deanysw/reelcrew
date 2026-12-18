@@ -1,0 +1,237 @@
+<!DOCTYPE html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AI 摄影师 · ReelCrew</title>
+
+<style>
+:root{color-scheme:light dark;
+--bg:light-dark(#ffffff,#000000);--ink:light-dark(#1d1d1f,#f5f5f7);--mute:light-dark(#6e6e73,#a1a1a6);
+--soft:light-dark(#f5f5f7,#161617);--line:light-dark(#d2d2d7,#2c2c2e);--acc:light-dark(#0071e3,#2997ff);--acc2:light-dark(#e8f1fc,#0b2340);
+--card:light-dark(#ffffff,#1c1c1e)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:72px;scroll-behavior:smooth}
+@media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}*{transition:none!important;animation:none!important}}
+body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.6 Inter,"Noto Sans SC","PingFang SC","Microsoft YaHei",system-ui,sans-serif;overflow-x:clip;-webkit-font-smoothing:antialiased}
+.band{padding-block:clamp(56px,8vw,120px);padding-inline:max(5vw,16px)}
+.wrap{max-width:1120px;margin:0 auto}
+.soft{background:var(--soft)}
+h1,h2,h3{margin:0;font-weight:700;letter-spacing:-.02em;line-height:1.08}
+h1{font-size:clamp(40px,7vw,80px);font-weight:900}
+h2{font-size:clamp(32px,4.6vw,52px)}
+h3{font-size:21px;line-height:1.3}
+p{margin:0}
+.lead{font-size:clamp(19px,2.2vw,24px);color:var(--mute);line-height:1.45;max-width:36em}
+.sub{color:var(--mute)}
+a{color:var(--acc);text-decoration:none}
+code{font:14px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace;overflow-wrap:anywhere}
+nav{position:sticky;top:0;z-index:9;background:color-mix(in srgb,var(--bg) 80%,transparent);backdrop-filter:saturate(180%) blur(20px);-webkit-backdrop-filter:saturate(180%) blur(20px);border-bottom:1px solid var(--line)}
+nav .in{max-width:1120px;margin:0 auto;display:flex;gap:28px;align-items:center;padding:0 max(5vw,16px);height:52px;overflow-x:auto;white-space:nowrap;font-size:14px}
+nav b{font-weight:600;margin-right:auto;flex:none}
+nav a{color:var(--ink);opacity:.8;flex:none}
+nav a:hover{opacity:1}
+.hero{text-align:center;padding-bottom:0}
+.hero h1{margin-top:18px}
+.hero .lead{margin:22px auto 0}
+.pill{display:inline-block;font-size:14px;color:var(--acc);font-weight:600}
+.cta{display:flex;gap:14px;justify-content:center;flex-wrap:wrap;margin-top:30px}
+.btn{display:inline-flex;align-items:center;min-height:44px;padding:0 22px;border-radius:980px;background:var(--acc);color:#fff;font-weight:500;font-size:16px}
+.btn.ghost{background:none;color:var(--acc);border:1px solid var(--acc)}
+.stage{margin:clamp(40px,6vw,72px) auto 0;max-width:1120px}
+.stage svg{width:100%;height:auto;display:block}
+.grid5{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:16px;margin-top:48px}
+@media(max-width:980px){.grid5{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:520px){.grid5{grid-template-columns:minmax(0,1fr)}}
+.mem{background:var(--soft);border-radius:22px;padding:26px 22px 24px;display:flex;flex-direction:column;gap:10px}
+.mem svg{width:44px;height:44px;color:var(--acc)}
+.mem h3{margin-top:6px}
+.mem p{color:var(--mute);font-size:15px;line-height:1.5}
+.mem code{color:var(--mute);font-size:12.5px;margin-top:auto;padding-top:10px}
+.you{margin-top:16px;border-radius:22px;background:var(--acc);color:#fff;padding:22px 26px;display:flex;flex-wrap:wrap;gap:8px 28px;align-items:baseline}
+.you b{font-size:21px}
+.you span{opacity:.9}
+.steps{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:32px;margin-top:48px;counter-reset:s}
+@media(max-width:860px){.steps{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:480px){.steps{grid-template-columns:minmax(0,1fr)}}
+.steps div{border-top:2px solid var(--ink);padding-top:18px}
+.steps div::before{counter-increment:s;content:counter(s);display:block;font-size:44px;font-weight:700;line-height:1;margin-bottom:14px;color:var(--acc)}
+.steps p{color:var(--mute);font-size:15.5px;margin-top:8px}
+.flow{display:flex;flex-direction:column;gap:20px;margin-top:48px}
+.step{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,7fr);gap:clamp(20px,4vw,56px);border-radius:28px;padding:clamp(24px,4vw,44px);background:var(--soft)}
+@media(max-width:820px){.step{grid-template-columns:minmax(0,1fr)}}
+.step .who{display:flex;align-items:center;gap:12px;color:var(--acc);font-weight:600;font-size:15px}
+.step .who svg{width:28px;height:28px}
+.step h3{font-size:clamp(24px,3vw,32px);margin-top:12px;letter-spacing:-.02em}
+.step .tip{color:var(--mute);margin-top:12px;font-size:15.5px}
+.say{position:relative;background:var(--card);border-radius:16px;padding:18px 20px 18px;font-size:16px;line-height:1.6}
+.say small{display:block;color:var(--mute);font-size:13px;margin-bottom:6px}
+.say .q{white-space:pre-wrap}
+.copy{position:absolute;top:10px;right:10px;min-height:36px;min-width:64px;border:0;border-radius:980px;background:var(--ink);color:var(--bg);font:500 13px Inter,sans-serif;cursor:pointer;padding:0 14px}
+.copy:focus-visible,.btn:focus-visible,nav a:focus-visible{outline:3px solid var(--acc);outline-offset:3px}
+.say .q{padding-right:72px;display:block}
+.dl{display:grid;grid-template-columns:auto minmax(0,1fr);gap:8px 14px;margin-top:18px;font-size:15.5px}
+.dl dt{color:var(--mute);white-space:nowrap}
+.dl dd{margin:0}
+.day{margin-top:48px;display:flex;flex-direction:column;gap:14px}
+.row{display:grid;grid-template-columns:110px minmax(0,1fr);gap:20px;align-items:center}
+@media(max-width:560px){.row{grid-template-columns:minmax(0,1fr);gap:6px}}
+.row .t{font-weight:600}
+.bar{border-radius:14px;padding:14px 18px;display:flex;flex-wrap:wrap;gap:4px 14px;align-items:baseline}
+.bar.me{background:var(--acc);color:#fff}
+.bar.ai{background:var(--acc2)}
+.bar small{opacity:.8;font-size:14px}
+.legend{display:flex;gap:22px;margin-top:22px;font-size:14px;color:var(--mute);flex-wrap:wrap}
+.legend i{display:inline-block;width:12px;height:12px;border-radius:4px;margin-right:6px;vertical-align:-1px}
+.cfg{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:16px;margin-top:48px}
+.cfg div{border-radius:22px;padding:24px;background:var(--soft)}
+.cfg b{font-size:19px;display:block}
+.cfg p{color:var(--mute);font-size:15px;margin-top:8px}
+.cfg code{display:inline-block;margin-top:12px;color:var(--acc);font-size:13px}
+.two{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:clamp(32px,5vw,72px);margin-top:48px}
+@media(max-width:860px){.two{grid-template-columns:minmax(0,1fr)}}
+.rules,.fix{list-style:none;margin:0;padding:0}
+.rules li{padding:16px 0;border-bottom:1px solid var(--line);display:grid;grid-template-columns:84px minmax(0,1fr);gap:16px}
+.rules li b{font-weight:600}
+.rules li span{color:var(--mute);font-size:15.5px}
+.fix li{padding:16px 0;border-bottom:1px solid var(--line)}
+.fix li b{display:block;font-weight:600}
+.fix li span{color:var(--mute);font-size:15.5px}
+.scroll{overflow-x:auto;margin-top:40px}
+table{width:100%;border-collapse:collapse;font-size:15px}
+th,td{text-align:left;padding:14px 12px;border-bottom:1px solid var(--line);vertical-align:top}
+th{color:var(--mute);font-weight:500;font-size:13.5px}
+td code{color:var(--acc)}
+footer{text-align:center}
+footer h2{font-size:clamp(36px,6vw,64px);font-weight:900}
+footer p{margin-top:16px}
+@media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;white-space:normal;color:var(--mute)}.stack td:empty{display:none}}
+
+.kicker{font-size:15px;font-weight:600;color:var(--acc)}
+.center{text-align:center}.center .lead{margin-inline:auto}
+.stats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:24px;text-align:center}
+@media(max-width:760px){.stats{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.stats b{display:block;font-size:clamp(44px,6vw,72px);font-weight:900;letter-spacing:-.03em;line-height:1;background:linear-gradient(135deg,#5ac8fa,var(--acc));-webkit-background-clip:text;background-clip:text;color:transparent}
+.stats span{display:block;margin-top:10px;color:var(--mute);font-size:15px}
+.feat{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:18px;margin-top:48px}
+@media(max-width:900px){.feat{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:560px){.feat{grid-template-columns:minmax(0,1fr)}}
+.feat div{background:var(--soft);border-radius:28px;padding:32px 28px;min-height:220px;display:flex;flex-direction:column;gap:10px}
+.soft .feat div{background:var(--card)}
+.feat .big{grid-column:span 2;background:linear-gradient(135deg,#0a84ff,#5e5ce6);color:#fff}
+@media(max-width:560px){.feat .big{grid-column:auto}}
+.feat .big p{color:rgba(255,255,255,.85)}
+.feat em{font-style:normal;font-size:13px;font-weight:600;color:var(--acc);letter-spacing:.02em}
+.feat .big em{color:#fff;opacity:.8}
+.feat h3{font-size:clamp(22px,2.4vw,28px);letter-spacing:-.02em}
+.feat p{color:var(--mute);font-size:15.5px}
+.chat{max-width:760px;margin:48px auto 0;display:flex;flex-direction:column;gap:14px}
+.chat{text-align:left}
+.msg{display:flex;flex-direction:column;gap:6px}
+.msg.me{align-items:flex-end}
+.msg .b{max-width:85%;padding:12px 18px;border-radius:22px;font-size:16px;line-height:1.5}
+.msg.me .b{background:var(--acc);color:#fff;border-bottom-right-radius:6px}
+.msg.ai .b{background:var(--card);border-bottom-left-radius:6px}
+.msg small{color:var(--mute);font-size:12.5px;padding-inline:8px}
+.formats{display:flex;flex-wrap:wrap;gap:clamp(18px,3vw,40px);justify-content:center;align-items:flex-start;margin-top:56px}
+.fm{display:grid;grid-template-rows:160px auto auto;justify-items:center;align-content:start;gap:12px}
+.fm i{align-self:end}
+h1,h2,h3{text-wrap:balance}p,.lead,.fm span{text-wrap:pretty}
+.fm i{display:block;border-radius:14px;background:linear-gradient(160deg,#5ac8fa,var(--acc));box-shadow:0 10px 30px color-mix(in srgb,var(--acc) 25%,transparent)}
+.fm b{font-size:18px}
+.fm span{color:var(--mute);font-size:13.5px;text-align:center;max-width:12em}
+.works{display:flex;flex-wrap:wrap;gap:12px;justify-content:center;margin-top:28px}
+.works span{border:1px solid var(--line);border-radius:980px;padding:8px 18px;font-size:15px}
+.dark{background:#000;color:#f5f5f7}
+.dark .lead{color:#a1a1a6}
+.term{max-width:720px;margin:40px auto 0;background:#1c1c1e;border-radius:20px;padding:22px 24px;text-align:left;position:relative}
+.term .dots{display:flex;gap:7px;margin-bottom:16px}.term .dots i{width:12px;height:12px;border-radius:50%;background:#3a3a3c}
+.term pre{margin:0;font:15px/1.8 ui-monospace,SFMono-Regular,Menlo,monospace;color:#f5f5f7;white-space:pre;overflow-x:auto}
+@media(max-width:520px){.term pre{font-size:11.5px}.term{padding:20px 16px}}
+.term pre .c{color:#8e8e93}
+.term .copy{background:#f5f5f7;color:#000}
+.dark .btn.ghost{color:#2997ff;border-color:#2997ff}
+.soft .mem{background:var(--card)}
+.one{white-space:nowrap;font-size:clamp(22px,6.2vw,76px)!important}
+footer h2.one{font-size:clamp(20px,5vw,56px)!important}
+.mem.me0{background:linear-gradient(135deg,#0a84ff,#5e5ce6)!important;color:#fff}.mem.me0 svg,.mem.me0 .role,.mem.me0 p{color:#fff}.mem.me0 p{opacity:.85}
+.mem .role{color:var(--acc);font-weight:600;font-size:14px;margin-top:8px}
+.mem h3{margin-top:0!important;font-size:20px;line-height:1.35}
+a.mem{color:inherit;transition:transform .2s}a.mem:hover{transform:translateY(-3px)}
+.mem .more{color:var(--acc);font-size:14px;margin-top:auto;padding-top:8px}
+
+nav{position:sticky}
+.dd{background:none;border:0;font:inherit;color:var(--ink);opacity:.8;cursor:pointer;padding:0;flex:none;display:inline-flex;align-items:center;gap:4px}
+.dd:hover,.dd[aria-expanded=true]{opacity:1}
+.dd svg{width:10px;height:10px;transition:transform .2s}.dd[aria-expanded=true] svg{transform:rotate(180deg)}
+.dd:focus-visible{outline:3px solid var(--acc);outline-offset:3px}
+.ddp{position:absolute;left:0;right:0;top:100%;background:color-mix(in srgb,var(--bg) 94%,transparent);backdrop-filter:saturate(180%) blur(20px);-webkit-backdrop-filter:saturate(180%) blur(20px);border-bottom:1px solid var(--line);padding:22px max(5vw,16px) 26px;box-shadow:0 20px 40px rgba(0,0,0,.06)}
+.ddp[hidden]{display:none}
+.ddp>small{display:block;max-width:1120px;margin:0 auto 10px;color:var(--mute);font-size:12.5px}
+.ddg{max-width:1120px;margin:0 auto;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px}
+@media(max-width:980px){.ddg{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:600px){.ddg{grid-template-columns:minmax(0,1fr)}}
+.ddg a{display:flex;gap:14px;align-items:center;padding:12px 14px;border-radius:14px;color:var(--ink);opacity:1}
+.ddg a:hover,.ddg a.on{background:var(--soft)}
+.ddg i{flex:none;width:34px;height:34px;color:var(--acc)}.ddg i svg{width:34px;height:34px}
+@media(max-width:520px){nav .in>a:not(:last-child){display:none}}
+.ddg b{display:block;font-size:15.5px;font-weight:600}.ddg span{display:block;color:var(--mute);font-size:13px}
+
+.rhero{text-align:center}
+.rhero .ic{width:72px;height:72px;margin:0 auto;color:var(--acc)}
+.rhero .ic svg{width:72px;height:72px}
+.rhero h1{margin-top:18px}
+.rhero .role{display:block;margin-top:22px;font-size:19px;font-weight:600;color:var(--acc)}
+.vis{margin:clamp(36px,5vw,64px) auto 0;max-width:1000px}
+.vis svg{width:100%;height:auto;display:block}
+.vis .m{display:none}
+@media(max-width:600px){.vis{padding:0 16px}.vis .d{display:none}.vis .m{display:flex;flex-direction:column;gap:12px}.vis .m svg{border-radius:20px;background:var(--soft)}}
+.pts{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:18px;margin-top:48px}
+@media(max-width:860px){.pts{grid-template-columns:minmax(0,1fr)}}
+.pts div{background:var(--card);border-radius:24px;padding:28px 26px}
+.pts b{display:block;font-size:20px;line-height:1.35}
+.pts p{color:var(--mute);font-size:15.5px;margin-top:10px}
+.say2{max-width:760px;margin:40px auto 0;display:flex;flex-direction:column;gap:14px;text-align:left}
+.prom{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:24px;margin-top:40px}
+@media(max-width:760px){.prom{grid-template-columns:minmax(0,1fr)}}
+.prom div{border-top:2px solid var(--ink);padding-top:16px}
+.prom b{font-size:19px}.prom p{color:var(--mute);font-size:15.5px;margin-top:8px}
+.next{display:flex;justify-content:space-between;gap:16px;flex-wrap:wrap}
+.next a{display:block;background:var(--soft);border-radius:20px;padding:20px 24px;min-width:240px;flex:1}
+.next small{display:block;color:var(--mute);font-size:13px}
+.next b{color:var(--ink);font-size:19px}
+.back{font-size:14px}
+.say2 .msg.ai .b{background:var(--soft)}
+
+nav{position:sticky}
+.dd{background:none;border:0;font:inherit;color:var(--ink);opacity:.8;cursor:pointer;padding:0;flex:none;display:inline-flex;align-items:center;gap:4px}
+.dd:hover,.dd[aria-expanded=true]{opacity:1}
+.dd svg{width:10px;height:10px;transition:transform .2s}.dd[aria-expanded=true] svg{transform:rotate(180deg)}
+.dd:focus-visible{outline:3px solid var(--acc);outline-offset:3px}
+.ddp{position:absolute;left:0;right:0;top:100%;background:color-mix(in srgb,var(--bg) 94%,transparent);backdrop-filter:saturate(180%) blur(20px);-webkit-backdrop-filter:saturate(180%) blur(20px);border-bottom:1px solid var(--line);padding:22px max(5vw,16px) 26px;box-shadow:0 20px 40px rgba(0,0,0,.06)}
+.ddp[hidden]{display:none}
+.ddp>small{display:block;max-width:1120px;margin:0 auto 10px;color:var(--mute);font-size:12.5px}
+.ddg{max-width:1120px;margin:0 auto;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px}
+@media(max-width:980px){.ddg{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:600px){.ddg{grid-template-columns:minmax(0,1fr)}}
+.ddg a{display:flex;gap:14px;align-items:center;padding:12px 14px;border-radius:14px;color:var(--ink);opacity:1}
+.ddg a:hover,.ddg a.on{background:var(--soft)}
+.ddg i{flex:none;width:34px;height:34px;color:var(--acc)}.ddg i svg{width:34px;height:34px}
+.ddg b{display:block;font-size:15.5px;font-weight:600}.ddg span{display:block;color:var(--mute);font-size:13px}
+@media(max-width:520px){nav .in>a:not(:last-child){display:none}}
+</style></head><body>
+<nav><div class="in"><b><a href="../index.html" style="color:var(--ink);opacity:1">ReelCrew</a></b><button class="dd" id="ddb" type="button" aria-expanded="false" aria-controls="ddp">团队<svg viewBox="0 0 10 10" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M2 3.5l3 3 3-3"/></svg></button><a href="../index.html#features">亮点</a><a href="../index.html#how">怎么用</a><a href="../index.html#formats">平台</a><a href="../index.html#get" style="color:var(--acc);opacity:1;font-weight:600">免费获取</a></div><div class="ddp" id="ddp" hidden><small>七个岗位，点进去看看各自做什么</small><div class="ddg"><a href="assistant.html"><i><svg viewBox="0 0 44 44" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="10" width="32" height="24" rx="4"/><path d="M6 17h32M6 27h32M22 6v32"/></svg></i><div><b>剪辑助理</b><span>几十条原片，几分钟理清。</span></div></a><a href="logger.html"><i><svg viewBox="0 0 44 44" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M8 8h14l16 16-14 14L8 22z"/><circle cx="16" cy="16" r="3"/></svg></i><div><b>场记</b><span>每个镜头，都记得清清楚楚。</span></div></a><a href="director.html"><i><svg viewBox="0 0 44 44" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M28 7l9 9L17 36H8v-9z"/><path d="M24 11l9 9"/></svg></i><div><b>编导</b><span>三版脚本，你挑一版。</span></div></a><a href="voice.html"><i><svg viewBox="0 0 44 44" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><path d="M8 19v6M15 12v20M22 16v12M29 8v28M36 18v8"/></svg></i><div><b>配音师</b><span>张口就来，逐句可改。</span></div></a><a href="storyboard.html"><i><svg viewBox="0 0 44 44" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="6" width="14" height="14" rx="3"/><rect x="24" y="6" width="14" height="14" rx="3"/><rect x="6" y="24" width="14" height="14" rx="3"/><path d="M25 31l5 5 9-10"/></svg></i><div><b>分镜师</b><span>每句台词，配上对的画面。</span></div></a><a href="ai-camera.html" class="on" aria-current="page"><i><svg viewBox="0 0 44 44" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="13" width="26" height="20" rx="4"/><path d="M31 20l8-4v14l-8-4"/><path d="M15 4v6M12 7h6M24 4v3M22.5 5.5h3"/></svg></i><div><b>AI 摄影师</b><span>缺的镜头，AI 现拍。</span></div></a><a href="editor.html"><i><svg viewBox="0 0 44 44" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M6 12h12M22 12h16M6 22h20M30 22h8M6 32h6M16 32h22"/></svg></i><div><b>剪辑师</b><span>一键成片，多平台同出。</span></div></a></div></div></nav>
+<section class="band rhero"><div class="wrap">
+<div class="ic"><svg viewBox="0 0 44 44" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="13" width="26" height="20" rx="4"/><path d="M31 20l8-4v14l-8-4"/><path d="M15 4v6M12 7h6M24 4v3M22.5 5.5h3"/></svg></div>
+<span class="pill" style="margin-top:22px">ReelCrew · AI 摄影师</span>
+<h1 class="one">缺的镜头，AI 现拍。</h1>
+<p class="lead" style="margin:22px auto 0">户外、通勤、旅行、送礼，这些场景拍不到怎么办？AI 摄影师按台词和你的素材风格，直接把缺的镜头生成出来。</p>
+</div><div class="vis"><div class="d"><svg viewBox="0 0 1000 400" role="img" font-family="Inter,'Noto Sans SC',sans-serif"><defs><linearGradient id="t1" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ffd6a5"/><stop offset="1" stop-color="#ff9f68"/></linearGradient><linearGradient id="t2" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#b8e0d2"/><stop offset="1" stop-color="#6cc1a5"/></linearGradient><linearGradient id="t3" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#cdb4db"/><stop offset="1" stop-color="#9d7cc6"/></linearGradient><linearGradient id="t4" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#a2d2ff"/><stop offset="1" stop-color="#5aa9f5"/></linearGradient><linearGradient id="scr" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#5ac8fa"/><stop offset="1" stop-color="#0071e3"/></linearGradient></defs><rect width="1000" height="400" rx="32" fill="var(--soft)"/><g transform="translate(60,70)"><rect width="400" height="260" rx="18" fill="var(--card)"/><text x="24" y="40" font-size="14" fill="var(--mute)">缺的画面</text><text x="24" y="70" font-size="18" font-weight="700" fill="var(--ink)">周末露营，背包挂在帐篷边</text><text x="24" y="110" font-size="14" fill="var(--mute)">风格参考</text><rect x="24" y="122" width="100" height="64" rx="8" fill="url(#t2)"/><rect x="132" y="122" width="100" height="64" rx="8" fill="url(#t1)"/><text x="24" y="222" font-size="14" fill="var(--mute)">9:16 · 5 秒 · 不出现文字和 Logo</text></g><path d="M480 200 H 600" stroke="var(--acc)" stroke-width="3" stroke-linecap="round"/><path d="M590 190 l12 10 -12 10" fill="none" stroke="var(--acc)" stroke-width="3" stroke-linecap="round"/><g transform="translate(640,40)"><rect width="170" height="302" rx="28" fill="#1d1d1f"/><rect x="7" y="7" width="156" height="288" rx="22" fill="url(#t2)"/><path d="M20 230 L70 150 L110 200 L140 170 L150 230Z" fill="#fff" opacity=".35"/><circle cx="120" cy="80" r="18" fill="#fff" opacity=".6"/><rect x="18" y="20" width="44" height="24" rx="12" fill="#000" opacity=".55"/><text x="40" y="37" text-anchor="middle" font-size="13" fill="#fff" font-weight="700">AI</text></g><text x="840" y="196" font-size="15" fill="var(--ink)" font-weight="600">已收进素材库</text><text x="840" y="220" font-size="13" fill="var(--mute)">标记：AI 生成</text></svg></div><div class="m"><svg viewBox="50 60 420 280" role="img" font-family="Inter,'Noto Sans SC',sans-serif"><defs><linearGradient id="t1m0" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ffd6a5"/><stop offset="1" stop-color="#ff9f68"/></linearGradient><linearGradient id="t2m0" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#b8e0d2"/><stop offset="1" stop-color="#6cc1a5"/></linearGradient><linearGradient id="t3m0" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#cdb4db"/><stop offset="1" stop-color="#9d7cc6"/></linearGradient><linearGradient id="t4m0" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#a2d2ff"/><stop offset="1" stop-color="#5aa9f5"/></linearGradient><linearGradient id="scrm0" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#5ac8fa"/><stop offset="1" stop-color="#0071e3"/></linearGradient></defs><rect width="1000" height="400" rx="32" fill="var(--soft)"/><g transform="translate(60,70)"><rect width="400" height="260" rx="18" fill="var(--card)"/><text x="24" y="40" font-size="14" fill="var(--mute)">缺的画面</text><text x="24" y="70" font-size="18" font-weight="700" fill="var(--ink)">周末露营，背包挂在帐篷边</text><text x="24" y="110" font-size="14" fill="var(--mute)">风格参考</text><rect x="24" y="122" width="100" height="64" rx="8" fill="url(#t2m0)"/><rect x="132" y="122" width="100" height="64" rx="8" fill="url(#t1m0)"/><text x="24" y="222" font-size="14" fill="var(--mute)">9:16 · 5 秒 · 不出现文字和 Logo</text></g><path d="M480 200 H 600" stroke="var(--acc)" stroke-width="3" stroke-linecap="round"/><path d="M590 190 l12 10 -12 10" fill="none" stroke="var(--acc)" stroke-width="3" stroke-linecap="round"/><g transform="translate(640,40)"><rect width="170" height="302" rx="28" fill="#1d1d1f"/><rect x="7" y="7" width="156" height="288" rx="22" fill="url(#t2m0)"/><path d="M20 230 L70 150 L110 200 L140 170 L150 230Z" fill="#fff" opacity=".35"/><circle cx="120" cy="80" r="18" fill="#fff" opacity=".6"/><rect x="18" y="20" width="44" height="24" rx="12" fill="#000" opacity=".55"/><text x="40" y="37" text-anchor="middle" font-size="13" fill="#fff" font-weight="700">AI</text></g><text x="840" y="196" font-size="15" fill="var(--ink)" font-weight="600">已收进素材库</text><text x="840" y="220" font-size="13" fill="var(--mute)">标记：AI 生成</text></svg><svg viewBox="470 30 480 330" role="img" font-family="Inter,'Noto Sans SC',sans-serif"><defs><linearGradient id="t1m1" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ffd6a5"/><stop offset="1" stop-color="#ff9f68"/></linearGradient><linearGradient id="t2m1" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#b8e0d2"/><stop offset="1" stop-color="#6cc1a5"/></linearGradient><linearGradient id="t3m1" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#cdb4db"/><stop offset="1" stop-color="#9d7cc6"/></linearGradient><linearGradient id="t4m1" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#a2d2ff"/><stop offset="1" stop-color="#5aa9f5"/></linearGradient><linearGradient id="scrm1" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#5ac8fa"/><stop offset="1" stop-color="#0071e3"/></linearGradient></defs><rect width="1000" height="400" rx="32" fill="var(--soft)"/><g transform="translate(60,70)"><rect width="400" height="260" rx="18" fill="var(--card)"/><text x="24" y="40" font-size="14" fill="var(--mute)">缺的画面</text><text x="24" y="70" font-size="18" font-weight="700" fill="var(--ink)">周末露营，背包挂在帐篷边</text><text x="24" y="110" font-size="14" fill="var(--mute)">风格参考</text><rect x="24" y="122" width="100" height="64" rx="8" fill="url(#t2m1)"/><rect x="132" y="122" width="100" height="64" rx="8" fill="url(#t1m1)"/><text x="24" y="222" font-size="14" fill="var(--mute)">9:16 · 5 秒 · 不出现文字和 Logo</text></g><path d="M480 200 H 600" stroke="var(--acc)" stroke-width="3" stroke-linecap="round"/><path d="M590 190 l12 10 -12 10" fill="none" stroke="var(--acc)" stroke-width="3" stroke-linecap="round"/><g transform="translate(640,40)"><rect width="170" height="302" rx="28" fill="#1d1d1f"/><rect x="7" y="7" width="156" height="288" rx="22" fill="url(#t2m1)"/><path d="M20 230 L70 150 L110 200 L140 170 L150 230Z" fill="#fff" opacity=".35"/><circle cx="120" cy="80" r="18" fill="#fff" opacity=".6"/><rect x="18" y="20" width="44" height="24" rx="12" fill="#000" opacity=".55"/><text x="40" y="37" text-anchor="middle" font-size="13" fill="#fff" font-weight="700">AI</text></g><text x="840" y="196" font-size="15" fill="var(--ink)" font-weight="600">已收进素材库</text><text x="840" y="220" font-size="13" fill="var(--mute)">标记：AI 生成</text></svg></div></div></section>
+<section class="band soft"><div class="wrap"><h2>它会帮你做什么。</h2><div class="pts"><div><b>跟上你的风格</b><p>从同一批素材里取参考图，光线、色调尽量贴近你拍的。</p></div><div><b>工具随你接</b><p>推荐 Seedance；也能用你已经接好的视频工具，或者在任何网站生成后导入。</p></div><div><b>生成即入库</b><p>新镜头自动收进素材库、切好、交给场记，分镜师马上能用。</p></div></div></div></section>
+<section class="band"><div class="wrap center"><h2>一句话，交给它。</h2><div class="say2"><div class="msg me"><small>你</small><div class="b">缺的那个露营画面，AI 补一下。</div></div><div class="msg ai"><small>AI 摄影师</small><div class="b">露营镜头已生成，5 秒，已收进素材库，第 3 句补齐。</div></div></div></div></section>
+<section class="band soft"><div class="wrap"><h2>它的规矩。</h2><div class="prom"><div><b>不碰产品细节</b><p>产品特写和功能证明只能实拍，AI 画不准，就不让它画。</p></div><div><b>AI 镜头有标记</b><p>每个 AI 镜头都单独标出，成片里用了几个一目了然，方便发布时标注。</p></div><div><b>每次都有记录</b><p>用了什么工具、什么描述词、对应哪句台词，全部留档。</p></div></div></div></section>
+<section class="band"><div class="wrap"><div class="next"><a href="storyboard.html"><small>← 上一位</small><b>分镜师</b></a><a href="editor.html" style="text-align:right"><small>下一位 →</small><b>剪辑师</b></a></div></div></section>
+<footer class="band soft"><div class="wrap"><span class="pill">Crew 系列</span><h2 class="one" style="margin-top:14px">一个人，就是一支短视频团队。</h2><p class="lead" style="margin:16px auto 0"><a href="../index.html">回到 ReelCrew 主页</a></p></div></footer>
+<script>{const b=document.getElementById('ddb'),p=document.getElementById('ddp');let t;const set=o=>{clearTimeout(t);p.hidden=!o;b.setAttribute('aria-expanded',o)};
+const hov=matchMedia('(hover:hover)').matches;b.addEventListener('click',e=>{e.stopPropagation();set(hov?true:p.hidden)});
+if(hov){[b,p].forEach(el=>{el.addEventListener('mouseenter',()=>set(true));el.addEventListener('mouseleave',()=>{t=setTimeout(()=>set(false),180)})})}
+document.addEventListener('click',e=>{if(!p.contains(e.target))set(false)});document.addEventListener('keydown',e=>{if(e.key==='Escape'){set(false);b.focus()}})}</script>
+</body></html>
