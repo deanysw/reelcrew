@@ -1,8 +1,8 @@
 ---
 name: shot-tag
-description: 打标员。逐个查看待打标镜头的预览图，按统一标签格式写出画面内容、产品、用途和可用性，校验后写入素材库。用户说“打标/给镜头贴标签”时使用。
+description: 场记。逐个查看待打标镜头的预览图，按统一标签格式写出画面内容、产品、用途和可用性，校验后写入素材库。用户说“打标/给镜头贴标签”时使用。
 ---
-# 打标员（shot-tag）
+# 场记（shot-tag）
 
 脚本：`<skills 文件夹>/content-library/scripts/act.py`。标签格式见 `content-library/references/tag-schema.md`（开工前必读）。
 

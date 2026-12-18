@@ -1,8 +1,8 @@
 ---
 name: script-match
-description: 选镜师。读脚本（或配音清单），按每一句的意思从素材库挑最合适且没用满的镜头，写出剪辑计划 plan.json 并校验。用户说“给脚本配镜头/选素材”时使用。
+description: 分镜师。读脚本（或配音清单），按每一句的意思从素材库挑最合适且没用满的镜头，写出剪辑计划 plan.json 并校验。用户说“给脚本配镜头/选素材”时使用。
 ---
-# 选镜师（script-match）
+# 分镜师（script-match）
 
 脚本：`<skills 文件夹>/content-library/scripts/act.py`。计划格式见 `script-match/plan-format.md`。
 

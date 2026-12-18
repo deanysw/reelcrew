@@ -1,8 +1,8 @@
 ---
 name: voiceover
-description: 配音员。把一行一句的脚本逐句生成配音和时长清单，供剪辑使用。推荐 ElevenLabs，也支持免费的系统语音，或导入任何其他配音工具和真人录音。用户说“配音/生成口播/导入录音”时使用。
+description: 配音师。把一行一句的脚本逐句生成配音和时长清单，供剪辑使用。推荐 ElevenLabs，也支持免费的系统语音，或导入任何其他配音工具和真人录音。用户说“配音/生成口播/导入录音”时使用。
 ---
-# 配音员（voiceover）
+# 配音师（voiceover）
 
 脚本：`<skills 文件夹>/voiceover/scripts/voice.py`。缺 FFmpeg 先运行 `content-library/scripts/act.py setup` 自动安装。
 
@@ -25,7 +25,7 @@ description: 配音员。把一行一句的脚本逐句生成配音和时长清�
 1. 脚本 `.txt` 一行一句，`#` 开头的行跳过。一句别太长（一般 ≤ 20 个英文词或 30 个汉字）。
 2. 生成：`python3 voice.py make script.txt --voice <voice_id>`（可加 `--model`，默认 eleven_multilingual_v2）。
    导入：音频一句一个文件，按文件名排好序（如 01.mp3、02.mp3），`python3 voice.py import script.txt 录音文件夹/`，核对返回的「文件 ↔ 句子」对应关系。
-3. 输出文件夹里有 `line-01.mp3 …` 和 `manifest.json`，交给选镜师 / 剪辑师。
+3. 输出文件夹里有 `line-01.mp3 …` 和 `manifest.json`，交给分镜师 / 剪辑师。
 
 ## 规则
 - 同一句、同一声音、同一模型生成过就复用，不重复扣费；改了哪句只重做哪句。

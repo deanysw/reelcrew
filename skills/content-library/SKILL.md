@@ -1,8 +1,8 @@
 ---
 name: content-library
-description: 素材库管家。把任意文件夹设为视频素材库，体检环境，查找、查看已打标镜头，查看镜头用量。其他 AI 内容团队 Skill 都依赖它。
+description: 素材管理。把任意文件夹设为视频素材库，体检环境，查找、查看已打标镜头，查看镜头用量。其他 AI 内容团队 Skill 都依赖它。
 ---
-# 素材库管家（content-library）
+# 素材管理（content-library）
 
 所有命令都用同一个脚本：`<skills 文件夹>/content-library/scripts/act.py`（下文简写 `act.py`）。
 
