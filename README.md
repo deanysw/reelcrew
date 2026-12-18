@@ -1,8 +1,8 @@
 # ReelCrew
 
-**一个人，就是一支内容团队。** One human. One content team.
+**一个人，就是一支短视频团队。** One human. One video crew.
 
-> **One Human 系列**的第一支 AI 团队，负责内容。下一支，正在路上。
+> ReelCrew 是 **One Human 系列**的第一支 AI 团队。
 
 > AI 短视频团队 · 6 个 AI 成员，把原始素材变成能直接发 TikTok、抖音、小红书、Reels、Shorts、视频号的短视频
 
