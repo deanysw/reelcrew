@@ -4,6 +4,8 @@
 
 > ReelCrew 是 **Crew 系列**的第一支 AI 团队。
 
+🌐 产品主页：https://deanysw.github.io/reelcrew/
+
 > AI 短视频团队 · 7 位 AI 成员，把原始素材变成能直接发 TikTok、抖音、小红书、Reels、Shorts、视频号的短视频
 
 8 个开箱即用的 AI Skill，把「一堆原始视频」变成「能直接发的短视频」。竖屏、方形、横屏都行，按平台选画幅。
