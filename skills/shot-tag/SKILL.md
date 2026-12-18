@@ -7,7 +7,7 @@ description: 打标员。逐个查看待打标镜头的预览图，按统一标�
 脚本：`<skills 文件夹>/content-library/scripts/act.py`。标签格式见 `content-library/references/tag-schema.md`（开工前必读）。
 
 ## 步骤
-1. 读 `<素材文件夹>/.ai-content-team/products.md`，记住每个产品的识别特征。
+1. 读 `<素材文件夹>/.reelcrew/products.md`，记住每个产品的识别特征。
 2. `python3 act.py pending --limit 20`，逐张打开 `sheet` 图片（左中右 = 镜头开头、中间、结尾）。
 3. 每个镜头单独看、单独写，不要把相邻镜头混在一起。把结果写成一个 JSON 数组文件。
 4. `python3 act.py tag --file tags.json --by <你的名字或模型名>`。有问题整批不写入，按提示改好再提交；`--partial` 只写通过的。

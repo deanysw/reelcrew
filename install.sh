@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Install AI Content Team skills for Codex and/or Claude Code.
+# Install ReelCrew skills for Codex and/or Claude Code.
 set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
 targets=()

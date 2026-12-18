@@ -1,4 +1,4 @@
-# 镜头标签格式（ai-content-team/v1）
+# 镜头标签格式（reelcrew/v1）
 
 每个镜头一个 JSON 对象，提交时放进数组：
 

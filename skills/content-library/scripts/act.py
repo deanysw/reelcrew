@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""AI Content Team - one script behind every skill.
+"""ReelCrew - one script behind every skill.
 
 Turns any folder of raw videos into a searchable shot library:
 split -> tag -> find -> plan -> render. Needs Python 3.9+ and FFmpeg only.
@@ -10,10 +10,10 @@ from pathlib import Path
 
 sys.dont_write_bytecode = True
 VERSION = "0.1.0"
-SCHEMA = "ai-content-team/v1"
-DATA = ".ai-content-team"
+SCHEMA = "reelcrew/v1"
+DATA = ".reelcrew"
 VIDEO_EXT = {".mp4", ".mov", ".m4v", ".mkv", ".avi", ".webm"}
-CONF_DIR = Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config")) / "ai-content-team"
+CONF_DIR = Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config")) / "reelcrew"
 RISK = ["可直接使用", "需要人工确认", "产品形态存疑", "画面不可用"]
 USAGE = ["hook", "pain", "demo", "proof", "scene", "cta"]
 REQUIRED = ["shot_title", "description", "product", "scene", "action", "shot_type",
@@ -36,7 +36,7 @@ def out(obj):
 # ---------- library location ----------
 
 def library_root(arg=None):
-    raw = arg or os.environ.get("AI_CONTENT_LIBRARY")
+    raw = arg or os.environ.get("REELCREW_LIBRARY")
     if not raw and (CONF_DIR / "library.txt").is_file():
         raw = (CONF_DIR / "library.txt").read_text(encoding="utf-8").strip()
     if not raw:
@@ -592,8 +592,8 @@ def cmd_usage(a):
 
 
 def main(argv=None):
-    p = argparse.ArgumentParser(prog="act.py", description="AI Content Team shot library")
-    p.add_argument("--library", help="素材库文件夹（默认用 init 记住的那个，或环境变量 AI_CONTENT_LIBRARY）")
+    p = argparse.ArgumentParser(prog="act.py", description="ReelCrew shot library")
+    p.add_argument("--library", help="素材库文件夹（默认用 init 记住的那个，或环境变量 REELCREW_LIBRARY）")
     p.add_argument("--version", action="version", version=VERSION)
     sub = p.add_subparsers(dest="cmd", required=True)
     s = sub.add_parser("init"); s.add_argument("library_path", nargs="?")
