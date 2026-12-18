@@ -177,7 +177,7 @@ nav{position:sticky}
 .ddg a{display:flex;gap:14px;align-items:center;padding:12px 14px;border-radius:14px;color:var(--ink);opacity:1}
 .ddg a:hover,.ddg a.on{background:var(--soft)}
 .ddg i{flex:none;width:34px;height:34px;color:var(--acc)}.ddg i svg{width:34px;height:34px}
-@media(max-width:520px){nav .in>a:not(:last-child){display:none}}
+@media(max-width:520px){nav .in{gap:18px}nav .in>a:not(:last-child):not([href$="crew.html"]){display:none}}
 .ddg b{display:block;font-size:15.5px;font-weight:600}.ddg span{display:block;color:var(--mute);font-size:13px}
 </style>
 <script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
