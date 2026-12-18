@@ -1,6 +1,6 @@
 ---
 name: auto-edit
-description: 剪辑师。按校验通过的 plan.json 把镜头、配音、字幕和背景音乐合成 1080x1920 竖屏成片，并记录每个镜头的使用次数。用户说“剪辑/出片/合成视频”时使用。
+description: 剪辑师。按校验通过的 plan.json 把镜头、配音、字幕和背景音乐合成短视频成片（画幅可选：9:16 / 3:4 / 4:5 / 1:1 / 16:9），并记录每个镜头的使用次数。用户说“剪辑/出片/合成视频”时使用。
 ---
 # 剪辑师（auto-edit）
 
@@ -8,13 +8,14 @@ description: 剪辑师。按校验通过的 plan.json 把镜头、配音、字�
 
 ## 步骤
 1. `python3 act.py check plan.json`，必须 `ok: true`。
-2. 试片：`python3 act.py render plan.json --out 成片/名字-试片.mp4 --no-ledger`（不记用量）。
+2. 先问用户发哪个平台，定画幅。试片：`python3 act.py render plan.json --out 成片/名字-试片.mp4 --no-ledger`（不记用量）。
 3. 抽看开头 3 秒、每次换镜处、结尾：画面和台词是否对得上，字幕是否遮挡产品。
 4. 正式：`python3 act.py render plan.json --out 成片/名字.mp4`，自动记账。
 5. 报告：成片路径、时长、用了哪些镜头。
 
 ## 规则
-- 输出统一 1080x1920、30fps、H.264 + AAC、响度约 -14 LUFS，适合 TikTok / Reels / Shorts / 视频号。
+- 画幅按发布平台选：TikTok / 抖音 / Reels / Shorts / 视频号用 `9:16`（默认），小红书用 `3:4`，Instagram 信息流 `4:5`，方形 `1:1`，B 站 / YouTube 横屏 `16:9`。写在 plan.json 的 `format`，或命令行 `--format 3:4`。同一份计划换画幅就能出多平台版本。
+- 默认 30fps（`fps` / `--fps` 可改）、H.264 + AAC、响度约 -14 LUFS。原片自动居中裁切填满画面，拍摄时把主体放在画面中间更安全。
 - 每个镜头默认最多用 3 次（`config.json` 的 `max_uses`），用满后 `find` 不再推荐，`check` 会拦下。
 - 镜头节奏跟着台词走：一句一个意思，不为了快而快切。
 - 已存在的成片不会被覆盖，除非加 `--overwrite`。

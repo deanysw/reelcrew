@@ -18,6 +18,8 @@ RISK = ["可直接使用", "需要人工确认", "产品形态存疑", "画面�
 USAGE = ["hook", "pain", "demo", "proof", "scene", "cta"]
 REQUIRED = ["shot_title", "description", "product", "scene", "action", "shot_type",
             "selling_points", "script_usage", "hook_score", "risk_status"]
+FORMATS = {"9:16": (1080, 1920), "3:4": (1080, 1440), "4:5": (1080, 1350), "1:1": (1080, 1080),
+           "16:9": (1920, 1080), "4:3": (1440, 1080)}
 BANNED_WORDS = ["可能", "无法确认", "maybe", "possibly"]
 
 
@@ -424,6 +426,10 @@ def check_plan(root, plan, base):
     cap = config_of(root)["max_uses"]
     used = uses_of(root)
     errs = []
+    try:
+        frame_size(plan.get("format"))
+    except Stop as e:
+        errs.append(str(e))
     voice = None
     if plan.get("voice"):
         vdir = (base / plan["voice"]).resolve()
@@ -472,6 +478,19 @@ def cmd_check(a):
         sys.exit(1)
 
 
+def frame_size(fmt):
+    """'9:16' / '3:4' / '1:1' / '16:9' ... or explicit '1080x1440'."""
+    fmt = str(fmt or "9:16").strip().lower()
+    if fmt in FORMATS:
+        return FORMATS[fmt]
+    m = re.fullmatch(r"(\d{3,4})x(\d{3,4})", fmt)
+    if m:
+        w, h = int(m.group(1)), int(m.group(2))
+        if w % 2 == 0 and h % 2 == 0:
+            return w, h
+    raise Stop(f"画幅 {fmt} 不认识。可用: {', '.join(FORMATS)}，或写成 1080x1440（偶数）")
+
+
 def srt_time(t):
     ms = int(round(t * 1000))
     return f"{ms//3600000:02d}:{ms//60000%60:02d}:{ms//1000%60:02d},{ms%1000:03d}"
@@ -485,11 +504,12 @@ def cmd_render(a):
     if errs:
         out({"ok": False, "problems": errs})
         sys.exit(1)
+    W, H = frame_size(a.format or plan.get("format"))
+    FPS = int(a.fps or plan.get("fps", 30))
     dst = Path(a.out).expanduser().resolve()
     if dst.exists() and not a.overwrite:
         raise Stop(f"{dst} 已存在，换个名字或加 --overwrite")
     dst.parent.mkdir(parents=True, exist_ok=True)
-    W, H, FPS = 1080, 1920, 30
     vf = (f"scale={W}:{H}:force_original_aspect_ratio=increase,crop={W}:{H},fps={FPS},"
           f"setsar=1,format=yuv420p")
     with tempfile.TemporaryDirectory() as td:
@@ -611,6 +631,7 @@ def main(argv=None):
     s = sub.add_parser("check"); s.add_argument("plan")
     s = sub.add_parser("render"); s.add_argument("plan"); s.add_argument("--out", required=True)
     s.add_argument("--overwrite", action="store_true"); s.add_argument("--no-ledger", action="store_true")
+    s.add_argument("--format", help="画幅：9:16（默认）3:4 4:5 1:1 16:9 4:3，或 1080x1440"); s.add_argument("--fps", type=int)
     sub.add_parser("usage")
     a = p.parse_args(argv)
     if a.cmd == "init":

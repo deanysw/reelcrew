@@ -28,4 +28,8 @@ $V make "$T/work/script.txt" --voice demo --dry-run >/dev/null
 $A check "$T/work/plan.json" >/dev/null
 $A render "$T/work/plan.json" --out "$T/work/out.mp4" >/dev/null
 ffprobe -v error -select_streams v:0 -show_entries stream=width,height -of csv=p=0 "$T/work/out.mp4" | grep -q "1080,1920"
+$A render "$T/work/plan.json" --out "$T/work/xhs.mp4" --format 3:4 --no-ledger >/dev/null
+ffprobe -v error -select_streams v:0 -show_entries stream=width,height -of csv=p=0 "$T/work/xhs.mp4" | grep -q "1080,1440"
+$A render "$T/work/plan.json" --out "$T/work/wide.mp4" --format 16:9 --no-ledger >/dev/null
+ffprobe -v error -select_streams v:0 -show_entries stream=width,height -of csv=p=0 "$T/work/wide.mp4" | grep -q "1920,1080"
 echo "smoke test passed (shots: $(echo $ids | wc -w))"
