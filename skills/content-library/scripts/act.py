@@ -54,6 +54,14 @@ PRODUCTS_TEMPLATE = """# 产品识别卡
 """
 
 
+AGENT_NOTE = """# 这是 ReelCrew 素材库
+
+1. 开工前先运行 `python3 "{act}" next`，看现在到哪一步。
+2. 照返回里的 say 用大白话跟用户说，有 ask 就只问那一个问题，有 do 就替用户做。
+3. 返回里有 warnings 时，先把它告诉用户，再做下一步。
+"""
+
+
 def out(obj):
     print(json.dumps(cm.hint_all(obj), ensure_ascii=False, indent=2))
 
@@ -112,6 +120,81 @@ def _width(t):
     return sum(0.3 if c.isspace() else 0.58 if ord(c) < 0x2E80 else 1.0 for c in t)
 
 
+AFTER_OK = set("的了着过吗呢吧啊呀个，。！？、；：,.!?;:")       # a line may end after these
+BEFORE_OK = ("和", "跟", "与", "把", "被", "让", "给", "从", "就", "都", "也", "还", "又", "才", "但", "而", "所以",
+             "因为", "如果", "只要", "一个", "这个", "那个", "不用", "不会", "可以", "直接")  # ... or start with these
+
+
+# Words a caption should never be cut inside. Extend per project with plan "caption_words": [...].
+KEEP_WORDS = ("充电器", "充电宝", "充电线", "数据线", "插头", "插座", "手机", "手表", "耳机", "电脑", "平板", "电池",
+              "一整天", "出门", "出差", "旅行", "随身", "背包", "包里", "桌面", "车里", "同时", "一起", "直接", "不用",
+              "再也", "其实", "真的", "终于", "所有", "每天", "每次", "几分钟", "小时", "快充", "无线", "磁吸", "便携")
+_EXTRA_WORDS = []
+
+
+def _inside_word(toks, j):
+    left = "".join(toks[max(0, j - 3):j])
+    right = "".join(toks[j:j + 3])
+    try:
+        import jieba  # optional: real word segmentation when installed
+        pos, acc = len(left), 0
+        for w in jieba.lcut(left + right):
+            if acc < pos < acc + len(w) and len(w) > 1:
+                return True
+            acc += len(w)
+        return False
+    except ImportError:
+        pass
+    for w in KEEP_WORDS + tuple(_EXTRA_WORDS):
+        for cut in range(1, len(w)):
+            if left.endswith(w[:cut]) and right.startswith(w[cut:]):
+                return True
+    return False
+
+
+def _break_score(toks, j):
+    """How good it is to break between toks[j-1] and toks[j] (no dictionary, so prefer function words)."""
+    if _inside_word(toks, j):
+        return -5
+    prev, nxt = toks[j - 1].rstrip(), "".join(toks[j:j + 2]).lstrip()
+    if not prev or not nxt:
+        return 3
+    if toks[j - 1][-1:].isspace() or toks[j][:1].isspace():
+        return 3  # between English words
+    if prev[-1] in AFTER_OK:
+        return 3
+    if nxt.startswith(BEFORE_OK):
+        return 2
+    if ord(prev[-1]) < 0x2E80 or ord(nxt[0]) < 0x2E80:
+        return 1  # between Chinese and a Latin word or number
+    return 0
+
+
+def _split_phrase(toks, room):
+    """Split one too-wide phrase into balanced lines, nudging each cut to the nearest natural pause."""
+    total = _width("".join(toks))
+    n = math.ceil(total / room)
+    out, start = [], 0
+    for k in range(1, n):
+        target = total * k / n
+        best, acc = None, 0.0
+        for j in range(1, len(toks)):
+            acc = _width("".join(toks[:j]))
+            if j <= start or _width("".join(toks[start:j])) > room:
+                continue
+            dist = abs(acc - target)
+            if dist > 3:
+                continue
+            key = (_break_score(toks, j), -dist)
+            if best is None or key > best[0]:
+                best = (key, j)
+        j = best[1] if best else max(start + 1, min(len(toks) - 1, round(len(toks) * k / n)))
+        out.append("".join(toks[start:j]))
+        start = j
+    out.append("".join(toks[start:]))
+    return [[x] for x in out]
+
+
 def wrap_caption(text, W, H, fontsize):
     """libass wraps only at spaces, so a long Chinese line runs off the frame. Break it into balanced lines."""
     glyph = fontsize * H / 288           # SRT is laid out on a 288-high canvas, scaled to the video height
@@ -131,12 +214,9 @@ def wrap_caption(text, W, H, fontsize):
         if line and _width("".join(line + ph)) > room:
             lines.append(line); line = []
         if _width("".join(ph)) > room:
-            n = math.ceil(_width("".join(line + ph)) / room)
-            target = _width("".join(line + ph)) / n
-            for t in ph:
-                if line and (_width("".join(line + [t])) > room or _width("".join(line)) >= target):
-                    lines.append(line); line = []
-                line.append(t)
+            for chunk in _split_phrase(line + ph, room):
+                lines.append(chunk)
+            line = lines.pop()  # the last piece can still take the next phrase
         else:
             line += ph
     if line:
@@ -172,7 +252,9 @@ def missing_of(ln):
     return ln.get("missing") if isinstance(ln.get("missing"), str) and ln.get("missing").strip() else None
 
 
-def check_plan(root, plan, base):
+def check_plan(root, plan, base, warns=None):
+    """Problems that stop a render go in the returned list; things worth telling the user go in `warns`."""
+    warns = [] if warns is None else warns
     idx = index_of(root)
     cap = config_of(root)["max_uses"]
     used = uses_of(root)
@@ -194,18 +276,31 @@ def check_plan(root, plan, base):
             voice = json.loads(man.read_text(encoding="utf-8"))
             voice["dir"] = vdir
     lines = plan.get("lines") or []
+    if not isinstance(lines, list) or not all(isinstance(x, dict) for x in lines):
+        return ["plan 的 lines 要写成列表，每句一个 {\"text\": ..., \"shots\": [...]}（格式见 script-match/plan-format.md）"], voice, idx
     if not lines:
         errs.append("plan 里没有 lines")
     if voice and len(voice["lines"]) != len(lines):
         errs.append(f"配音有 {len(voice['lines'])} 句，plan 有 {len(lines)} 句，要一一对应")
     count = {}
     for i, ln in enumerate(lines, 1):
+        if "missing" in ln and not missing_of(ln) and ln.get("missing") not in (None, "", False):
+            errs.append(f"第 {i} 句: missing 要写成一句话，说明缺什么画面，例如 \"missing\": \"手拿产品走在雪地里\"")
+            continue
+        if ln.get("shots") is not None and not isinstance(ln.get("shots"), list):
+            errs.append(f"第 {i} 句: shots 要写成列表，例如 \"shots\": [\"镜头id\"]，缺镜头就删掉 shots、写 missing")
+            continue
         if not ln.get("shots") and not missing_of(ln):
             errs.append(f"第 {i} 句没有选镜头（真的没有合适的，就写 \"missing\": \"缺什么画面\"）")
         if not voice and not ln.get("seconds"):
             errs.append(f"第 {i} 句没有配音，需要写 seconds")
         if missing_of(ln):
             continue  # 缺镜头的句子出字卡，不用镜头
+        if voice and i <= len(voice["lines"]) and (voice["dir"] / voice["lines"][i - 1]["file"]).is_file():
+            line_dur = duration(voice["dir"] / voice["lines"][i - 1]["file"]) + float(plan.get("gap", 0.15))
+        else:
+            line_dur = float(ln.get("seconds") or 0)
+        each = line_dur / max(1, len(ln["shots"]))
         for ref in ln.get("shots", []):
             sid, cin, cout = shot_ref(ref)
             s = idx["shots"].get(sid)
@@ -213,6 +308,16 @@ def check_plan(root, plan, base):
                 errs.append(f"第 {i} 句: 镜头 {sid} 不存在")
                 continue
             length = s["end"] - s["start"]
+            try:
+                win = shot_window(s, cin, cout)
+                short = each - (win[1] - win[0])
+            except (TypeError, ValueError):
+                short = 0  # bad in/out is reported below
+            if short > 0.5:
+                warns.append({"kind": "freeze", "line": i, "shot": sid,
+                              "say": f"第 {i} 句台词要 {each:.1f} 秒，镜头 {sid} 只有 {win[1] - win[0]:.1f} 秒，"
+                                     f"画面会定格 {short:.1f} 秒",
+                              "do": "这句再加一个镜头，或换一个更长的镜头"})
             if cin is not None or cout is not None:
                 try:
                     a0, b0 = float(cin or 0), float(cout) if cout is not None else length
@@ -237,8 +342,9 @@ def check_plan(root, plan, base):
 def cmd_check(a):
     root = library_root(a.library)
     plan, base = load_plan(a.plan)
-    errs, voice, _ = check_plan(root, plan, base)
-    out({"ok": not errs, "problems": errs, "has_voice": bool(voice)})
+    warns = []
+    errs, voice, _ = check_plan(root, plan, base, warns)
+    out({"ok": not errs, "problems": errs, "warnings": warns, "has_voice": bool(voice)})
     if errs:
         sys.exit(1)
 
@@ -265,7 +371,8 @@ def cmd_render(a):
     need_ffmpeg()
     root = library_root(a.library)
     plan, base = load_plan(a.plan)
-    errs, voice, idx = check_plan(root, plan, base)
+    plan_warns = []
+    errs, voice, idx = check_plan(root, plan, base, plan_warns)
     if errs:
         out({"ok": False, "problems": errs})
         sys.exit(1)
@@ -359,6 +466,7 @@ def cmd_render(a):
             srt = td / "captions.srt"
             style = plan.get("caption_style", "Fontsize=13,Outline=2,Shadow=0,MarginV=70,Bold=1")
             fs = float((re.search(r"Fontsize=([0-9.]+)", style) or [0, 16])[1])
+            _EXTRA_WORDS[:] = [w for w in plan.get("caption_words", []) if isinstance(w, str)]
             srt.write_text("".join(f"{n}\n{srt_time(s)} --> {srt_time(e)}\n{wrap_caption(txt, W, H, fs)}\n\n"
                                    for n, (s, e, txt) in enumerate(cues, 1) if txt), encoding="utf-8")
             def esc(x):
@@ -409,6 +517,8 @@ def cmd_render(a):
         finals = led.setdefault("finals", [])         # only real cuts count as 成片
         if str(dst.resolve()) not in outs:
             outs.append(str(dst.resolve()))
+        if not final_cut:  # a trial cut: next moves on to "make the real one" instead of asking for a trial again
+            led.setdefault("trials", {})[pid] = str(dst.resolve())
         # one plan in several sizes (9:16 + 3:4) is one video, so each entry remembers its plan
         if final_cut and str(dst.resolve()) not in [x if isinstance(x, str) else x.get("video") for x in finals]:
             finals.append({"video": str(dst.resolve()), "plan": pid, "size": f"{W}x{H}"})
@@ -420,7 +530,7 @@ def cmd_render(a):
                          if (idx["shots"][shot_ref(r)[0]]["tags"] or {}).get("ai_generated")),
          "missing_lines": len(gaps), "shoot_list": str(shoot_list) if shoot_list else None,
          "font": family if plan.get("captions", True) and cues else None,
-         "warnings": [w for w in [font_warning] if w],
+         "warnings": [w["say"] for w in plan_warns] + [w for w in [font_warning] if w],
          "ledger": "已记账" if final_cut else ("未记账（有缺镜头，这是样片）" if gaps else "未记账（--no-ledger 试片）")})
 
 
@@ -580,9 +690,23 @@ def _next_step(a):
         gaps = [ln.get("missing") for ln in plan.get("lines", []) if isinstance(ln.get("missing"), str) and ln["missing"].strip()]
         extra = {"note": f"分镜里有 {len(gaps)} 句缺镜头（{'；'.join(gaps[:3])}）：会先出字卡占位并生成补拍清单；"
                          "场景类可以交给 ai-shot，产品特写只能补拍"} if gaps else {}
-        return out(_step("edit", "镜头配好了，可以出片了。先出一版试片给你看。",
-                         ask="发哪个平台？（抖音/TikTok 竖屏 9:16，小红书 3:4，B 站/YouTube 横屏 16:9）",
-                         do=f"act.py check \"{todo[0]}\" → act.py render ... --no-ledger 试片",
+        pid = plan.get("title") or todo[0].stem
+        fmt = plan.get("format")
+        trial = (led.get("trials") or {}).get(pid)
+        if trial and Path(trial).is_file():
+            if gaps:
+                return out(_step("reshoot", f"试片出过了（{Path(trial).name}），还有 {len(gaps)} 句缺镜头在用字卡占位。"
+                                 "补拍或让 AI 摄影师补上之后，改 plan 再出正式版。",
+                                 ask="缺的镜头打算补拍，还是先交给 AI 摄影师试试？", shoot_list=str(Path(trial).with_name(
+                                     Path(trial).stem + "-补拍清单.md")), skill="ai-shot", **extra))
+            return out(_step("final", f"试片出过了（{Path(trial).name}）。你看过没问题，我就出正式版（会记下用了哪些镜头）。",
+                             ask="试片看过了吗？可以出正式版吗？",
+                             do=f"act.py render \"{todo[0]}\" --out 成片/{pid}" + (f"-{fmt.replace(':', 'x')}" if fmt else "")
+                                + ".mp4", skill="auto-edit", trial=trial))
+        ask = None if fmt else "发哪个平台？（抖音/TikTok 竖屏 9:16，小红书 3:4，B 站/YouTube 横屏 16:9）"
+        return out(_step("edit", "镜头配好了，可以出片了。先出一版试片给你看" + (f"（{fmt}）" if fmt else "") + "。",
+                         ask=ask,
+                         do=f"act.py check \"{todo[0]}\" → act.py render \"{todo[0]}\" --out 成片/{pid}-试片.mp4 --no-ledger",
                          skill="auto-edit", **extra))
     n_final, n_files = _finals_count(led)
     sizes = f"（{n_files} 个尺寸文件）" if n_files > n_final else ""
@@ -606,6 +730,11 @@ def main(argv=None):
             pm = Path(res["data"]) / "products.md"
             if pm.read_text(encoding="utf-8") == cm.PRODUCTS_TEMPLATE:
                 pm.write_text(PRODUCTS_TEMPLATE, encoding="utf-8")
+            # any AI agent opened in this folder reads one of these first, even if the producer skill never triggers
+            lib = Path(res["data"]).parent
+            for name in ("AGENTS.md", "CLAUDE.md"):
+                if not (lib / name).exists():
+                    (lib / name).write_text(AGENT_NOTE.format(act=HERE), encoding="utf-8")
             out(res)
             return
         return cm.main(argv)

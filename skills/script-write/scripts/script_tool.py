@@ -72,11 +72,15 @@ def numbers(text):
     # not in plain talk like "three things" or "half the time".
     words = re.findall(r"[a-z%]+", text.lower())
     for i, w in enumerate(words):
-        if w in NUM_WORDS and i + 1 < len(words) and words[i + 1] in SPEC_UNITS:
+        nxt = words[i + 1] if i + 1 < len(words) else ""
+        if w in NUM_WORDS and (nxt in SPEC_UNITS or (w in MULTIPLIERS and nxt not in PLAIN_AFTER_MULT)):
             found.add(NUM_WORDS[w])
     return found
 
 
+# "twice as fast", "double the battery", "half the weight" are performance claims; "double tap" / "half way" are not
+MULTIPLIERS = {"twice", "thrice", "double", "triple", "half"}
+PLAIN_AFTER_MULT = {"tap", "click", "check", "way", "time", "an", "a", "of", "up", "down", "back", "it", "sided"}
 SPEC_UNITS = set("""hour hours hr hrs minute minutes min mins second seconds sec secs day days week weeks month months
 year years mah wh w watt watts v volt volts amp amps a device devices port ports phone phones gadget gadgets
 charge charges charger chargers cable cables ft feet foot inch inches lb lbs pound pounds oz ounce ounces g gram grams

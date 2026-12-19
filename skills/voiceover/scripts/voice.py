@@ -118,6 +118,13 @@ def balance(quiet=False):
     d = json.loads(request("/user/subscription", quiet=quiet))
     b = {"used": d.get("character_count"), "limit": d.get("character_limit"),
          "left": (d.get("character_limit") or 0) - (d.get("character_count") or 0)}
+    reset = d.get("next_character_count_reset_unix")
+    if reset:
+        r = datetime.datetime.fromtimestamp(int(reset)).astimezone()
+        b["resets_at"] = r.isoformat(timespec="minutes")
+    b["say"] = (f"本期还剩 {b['left']} 字符（共 {b['limit']}，已用 {b['used']}）"
+                + (f"，{r.month} 月 {r.day} 日重置" if reset else "") + "。")
+    b["saved_to"] = str(STATUS_FILE)
     try:
         CONF_DIR.mkdir(parents=True, exist_ok=True)
         STATUS_FILE.write_text(json.dumps(dict(b, at=datetime.datetime.now().astimezone().isoformat(timespec="seconds"))),
@@ -261,7 +268,7 @@ def main():
     sub = p.add_subparsers(dest="cmd", required=True)
     sub.add_parser("set-key")
     sub.add_parser("voices")
-    sub.add_parser("balance")
+    sub.add_parser("balance", help="查 ElevenLabs 余额和重置日期；结果同时存到 ~/.config/reelcrew/voice-status.json，制片会据此提醒余额不足")
     s = sub.add_parser("make")
     s.add_argument("script", help="脚本 .txt，一行一句")
     s.add_argument("--provider", choices=["elevenlabs", "system"], default="elevenlabs",

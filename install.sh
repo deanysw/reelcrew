@@ -20,3 +20,10 @@ for t in "${targets[@]}"; do
   echo "installed -> $t"
 done
 command -v ffmpeg >/dev/null || python3 "$here/skills/content-library/scripts/act.py" setup || echo "FFmpeg 稍后会由 Skill 自动安装"
+cat <<'MSG'
+
+装好了。打开 Codex 或 Claude Code，复制下面这句话开始：
+
+  用 ReelCrew 帮我做短视频：先运行 act.py next 看现在到哪一步，照它说的一步步带我做。
+
+MSG
