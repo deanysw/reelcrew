@@ -57,8 +57,21 @@ def cmd_stock(a):
          "note": "thin = 可用镜头少于 3 个的用途；写这类句子前想想能不能拍出来"})
 
 
+NUM_WORDS = {"two": "2", "three": "3", "four": "4", "five": "5", "six": "6", "seven": "7", "eight": "8",
+             "nine": "9", "ten": "10", "eleven": "11", "twelve": "12", "fifteen": "15", "twenty": "20",
+             "thirty": "30", "forty": "40", "fifty": "50", "sixty": "60", "seventy": "70", "eighty": "80",
+             "ninety": "90", "hundred": "100", "thousand": "1000", "million": "1000000", "dozen": "12",
+             "twice": "2", "thrice": "3", "double": "2", "triple": "3", "half": "0.5"}
+
+
 def numbers(text):
-    return set(re.findall(r"\d+(?:\.\d+)?", text))
+    """数字（去掉千分位逗号）+ 英文数字词，统一成阿拉伯数字比较。"""
+    text = re.sub(r"(?<=\d),(?=\d{3}(?!\d))", "", text)
+    found = set(re.findall(r"\d+(?:\.\d+)?", text))
+    for w in re.findall(r"[a-z]+", text.lower()):
+        if w in NUM_WORDS:
+            found.add(NUM_WORDS[w])
+    return found
 
 
 def cmd_lint(a):

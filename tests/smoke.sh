@@ -20,11 +20,11 @@ tags=[{"id":i,"shot_title":f"测试{n}","description":"彩色测试图案","prod
        "shot_type":"全景","selling_points":["测试"],"script_usage":["demo"],"hook_score":5,"risk_status":"可直接使用"}
       for n,i in enumerate(ids)]
 json.dump(tags,open(f"{T}/work/tags.json","w"),ensure_ascii=False)
-json.dump({"voice":"script","lines":[{"text":"Line one.","shots":[ids[0]]},{"text":"Line two.","shots":[ids[-1]]}]},
+json.dump({"voice":"script","lines":[{"text":"First line.","shots":[ids[0]]},{"text":"Second line.","shots":[ids[-1]]}]},
           open(f"{T}/work/plan.json","w"))
 PY
 $A tag --file "$T/work/tags.json" >/dev/null
-printf "Line one.\nLine two.\n" > "$T/work/script.txt"
+printf "First line.\nSecond line.\n" > "$T/work/script.txt"
 W="python3 $here/skills/script-write/scripts/script_tool.py"
 $W stock >/dev/null
 $W lint "$T/work/script.txt" >/dev/null
