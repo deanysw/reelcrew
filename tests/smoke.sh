@@ -2,6 +2,7 @@
 # End-to-end check with generated test videos. No API key needed.
 set -euo pipefail
 here="$(cd "$(dirname "$0")/.." && pwd)"
+[ -n "${CLIPMIND_HOME:-}" ] || [ -d "$here/vendor/clipmind" ] || git clone -q --depth 1 https://github.com/deanysw/clipmind.git "$here/vendor/clipmind"
 T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
 export XDG_CONFIG_HOME="$T/conf"
 A="python3 $here/skills/content-library/scripts/act.py"
@@ -37,4 +38,6 @@ $A render "$T/work/plan.json" --out "$T/work/xhs.mp4" --format 3:4 --no-ledger >
 ffprobe -v error -select_streams v:0 -show_entries stream=width,height -of csv=p=0 "$T/work/xhs.mp4" | grep -q "1080,1440"
 $A render "$T/work/plan.json" --out "$T/work/wide.mp4" --format 16:9 --no-ledger >/dev/null
 ffprobe -v error -select_streams v:0 -show_entries stream=width,height -of csv=p=0 "$T/work/wide.mp4" | grep -q "1920,1080"
+[ -f "$T/lib/.clipmind/products.md" ] && grep -q "适合谁" "$T/lib/.clipmind/products.md"   # ReelCrew product card
+$A find "测试" | grep -q '"found"'                                                        # library commands go to ClipMind
 echo "smoke test passed (shots: $(echo $ids | wc -w))"

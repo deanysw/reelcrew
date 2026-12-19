@@ -2,13 +2,17 @@
 # Install ReelCrew skills for Codex and/or Claude Code.
 set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
+# ClipMind is the shot library every role uses: https://github.com/deanysw/clipmind
+cm="$here/vendor/clipmind"
+if [ -d "$cm/.git" ]; then git -C "$cm" pull -q --ff-only || echo "ClipMind 没能更新，继续用现有版本"
+else mkdir -p "$here/vendor"; git clone -q --depth 1 https://github.com/deanysw/clipmind.git "$cm"; fi
 targets=()
 [ -d "$HOME/.codex" ] && targets+=("$HOME/.codex/skills")
 [ -d "$HOME/.claude" ] && targets+=("$HOME/.claude/skills")
 [ ${#targets[@]} -eq 0 ] && targets+=("$HOME/.codex/skills" "$HOME/.claude/skills")
 for t in "${targets[@]}"; do
   mkdir -p "$t"
-  for s in "$here"/skills/*/; do
+  for s in "$cm"/skills/*/ "$here"/skills/*/; do
     name="$(basename "$s")"
     rm -rf "$t/$name"
     cp -R "$s" "$t/$name"

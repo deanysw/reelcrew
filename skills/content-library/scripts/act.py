@@ -1,195 +1,40 @@
 #!/usr/bin/env python3
 """ReelCrew - one script behind every skill.
 
-Turns any folder of raw videos into a searchable shot library:
-split -> tag -> find -> plan -> render. Needs Python 3.9+ and FFmpeg only.
-Original videos are never modified, moved or copied.
+The shot library itself (init / scan / split / tag / find / show / use / usage / match / pack ...)
+is ClipMind: https://github.com/deanysw/clipmind. This file adds what only an editing crew needs:
+check and render a plan.json into a finished video. Every other command is passed to ClipMind.
 """
-import argparse, datetime, hashlib, json, math, os, re, shutil, subprocess, sys, tempfile
+import argparse, json, os, re, subprocess, sys, tempfile
 from pathlib import Path
 
 sys.dont_write_bytecode = True
-VERSION = "0.1.0"
-SCHEMA = "reelcrew/v1"
-DATA = ".reelcrew"
-VIDEO_EXT = {".mp4", ".mov", ".m4v", ".mkv", ".avi", ".webm"}
+HERE = Path(__file__).resolve()
+
+
+def _find_clipmind():
+    """ClipMind lives next to ReelCrew's skills once installed; in a checkout it is fetched into vendor/."""
+    cands = [os.environ.get("CLIPMIND_HOME"),
+             HERE.parents[2] / "clipmind" / "scripts",
+             HERE.parents[3] / "vendor" / "clipmind" / "skills" / "clipmind" / "scripts"]
+    for c in cands:
+        if c and (Path(c) / "clipmind.py").is_file():
+            return str(c)
+    print(json.dumps({"ok": False, "stop": "没找到 ClipMind 素材库。在 ReelCrew 文件夹里重新运行 ./install.sh"},
+                     ensure_ascii=False))
+    sys.exit(2)
+
+
+sys.path.insert(0, _find_clipmind())
+import clipmind as cm  # noqa: E402
+from clipmind import (Stop, Lock, now, load, save, library_root, data_dir, index_of, config_of,  # noqa: E402,F401
+                      products_of, uses_of, need_ffmpeg, duration, USAGE, RISK)
+
+VERSION = "0.2.0"
+SCHEMA = cm.SCHEMA
 CONF_DIR = Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config")) / "reelcrew"
-RISK = ["可直接使用", "需要人工确认", "产品形态存疑", "画面不可用"]
-USAGE = ["hook", "pain", "demo", "proof", "scene", "cta"]
-REQUIRED = ["shot_title", "description", "product", "scene", "action", "shot_type",
-            "selling_points", "script_usage", "hook_score", "risk_status"]
 FORMATS = {"9:16": (1080, 1920), "3:4": (1080, 1440), "4:5": (1080, 1350), "1:1": (1080, 1080),
            "16:9": (1920, 1080), "4:3": (1440, 1080)}
-BANNED_WORDS = ["可能", "无法确认", "maybe", "possibly"]
-
-
-class Stop(Exception):
-    pass
-
-
-def now():
-    return datetime.datetime.now().astimezone().isoformat(timespec="seconds")
-
-
-def out(obj):
-    print(json.dumps(obj, ensure_ascii=False, indent=2))
-
-
-# ---------- library location ----------
-
-def library_root(arg=None):
-    raw = arg or os.environ.get("REELCREW_LIBRARY")
-    if not raw and (CONF_DIR / "library.txt").is_file():
-        raw = (CONF_DIR / "library.txt").read_text(encoding="utf-8").strip()
-    if not raw:
-        raise Stop("还没有素材库。先运行: act.py init --library <你的素材文件夹>")
-    root = Path(raw).expanduser().resolve()
-    if not root.is_dir():
-        raise Stop(f"素材文件夹不存在或未连接: {root}")
-    if not (root / DATA).is_dir():
-        raise Stop(f"{root} 还没初始化。运行: act.py init --library \"{root}\"")
-    return root
-
-
-def data_dir(root):
-    return root / DATA
-
-
-def load(path, default):
-    if path.is_file():
-        return json.loads(path.read_text(encoding="utf-8"))
-    return default
-
-
-def save(path, obj):
-    tmp = path.with_suffix(path.suffix + ".tmp")
-    tmp.write_text(json.dumps(obj, ensure_ascii=False, indent=1), encoding="utf-8")
-    os.replace(tmp, path)
-
-
-class Lock:
-    """Directory lock so two people/AIs never write the index at once."""
-
-    def __init__(self, root):
-        self.p = data_dir(root) / "write.lock"
-
-    def __enter__(self):
-        try:
-            self.p.mkdir()
-        except FileExistsError:
-            raise Stop(f"有人正在写素材库（{self.p} 存在）。等对方结束；确认无人使用后可手动删除该文件夹。")
-        (self.p / "owner.txt").write_text(f"{os.getpid()} {now()}", encoding="utf-8")
-        return self
-
-    def __exit__(self, *a):
-        shutil.rmtree(self.p, ignore_errors=True)
-
-
-def index_of(root):
-    return load(data_dir(root) / "index.json", {"schema": SCHEMA, "shots": {}, "sources": {}})
-
-
-def config_of(root):
-    return load(data_dir(root) / "config.json", {"max_uses": 3, "split_max_seconds": 600, "split_max_shots": 60})
-
-
-def products_of(root):
-    p = data_dir(root) / "products.md"
-    if not p.is_file():
-        return []
-    return [m.strip() for m in re.findall(r"^##\s+(.+)$", p.read_text(encoding="utf-8"), re.M)]
-
-
-# ---------- ffmpeg helpers ----------
-
-def need_ffmpeg():
-    for b in ("ffmpeg", "ffprobe"):
-        if not shutil.which(b):
-            raise Stop("缺 FFmpeg。运行 act.py setup 自动安装")
-
-
-def install_plan():
-    if shutil.which("brew"):
-        return ["brew", "install", "ffmpeg"]
-    if shutil.which("winget"):
-        return ["winget", "install", "-e", "--id", "Gyan.FFmpeg", "--accept-source-agreements", "--accept-package-agreements"]
-    if shutil.which("choco"):
-        return ["choco", "install", "-y", "ffmpeg"]
-    for pm, args in (("apt-get", ["install", "-y", "ffmpeg"]), ("dnf", ["install", "-y", "ffmpeg"]),
-                     ("pacman", ["-S", "--noconfirm", "ffmpeg"])):
-        if shutil.which(pm):
-            return (["sudo"] if os.geteuid() != 0 and shutil.which("sudo") else []) + [pm] + args
-    return None
-
-
-def cmd_setup(a):
-    """Install what the crew needs (FFmpeg). Python itself is already running."""
-    if shutil.which("ffmpeg") and shutil.which("ffprobe"):
-        out({"ok": True, "ffmpeg": "已安装", "python": sys.version.split()[0]})
-        return
-    plan = install_plan()
-    if not plan:
-        if sys.platform == "darwin":
-            raise Stop("Mac 上没有 Homebrew。先在终端运行 https://brew.sh 首页那行安装命令，再运行 act.py setup")
-        raise Stop("没找到包管理器，请从 https://ffmpeg.org/download.html 下载安装 FFmpeg")
-    print("正在安装 FFmpeg: " + " ".join(plan), file=sys.stderr)
-    r = subprocess.run(plan)
-    ok = r.returncode == 0 and bool(shutil.which("ffmpeg"))
-    out({"ok": ok, "ran": " ".join(plan),
-         "note": "装好了" if ok else "安装没完成；Windows 装完需要重开终端，其他情况按上面的报错处理"})
-
-
-def duration(path):
-    r = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", str(path)],
-                       capture_output=True, text=True, timeout=60)
-    try:
-        d = float(r.stdout.strip())
-    except ValueError:
-        raise Stop(f"读不出时长: {path}")
-    if not math.isfinite(d) or d <= 0:
-        raise Stop(f"时长异常: {path}")
-    return d
-
-
-def sha256(path):
-    h = hashlib.sha256()
-    with open(path, "rb") as f:
-        for chunk in iter(lambda: f.read(1 << 20), b""):
-            h.update(chunk)
-    return h.hexdigest()
-
-
-def scene_edges(path, length, threshold):
-    r = subprocess.run(["ffmpeg", "-nostdin", "-hide_banner", "-nostats", "-i", str(path), "-an", "-vf",
-                        f"scale=320:-2,select='gt(scene,{threshold})',showinfo", "-f", "null", "-"],
-                       capture_output=True, timeout=900)
-    edges = [0.0]
-    for t in re.findall(rb"pts_time:\s*([0-9.]+)", r.stderr):
-        v = float(t)
-        if edges[-1] + 0.8 < v < length - 0.5:
-            edges.append(v)
-    edges.append(length)
-    return edges
-
-
-def contact_sheet(src, a, b, dst):
-    """Three frames side by side (start / middle / end) for the tagger to look at."""
-    with tempfile.TemporaryDirectory() as td:
-        frames = []
-        for i, ratio in enumerate((0.12, 0.5, 0.88)):
-            ts = a + (b - a) * ratio
-            f = Path(td) / f"{i}.jpg"
-            subprocess.run(["ffmpeg", "-nostdin", "-v", "error", "-y", "-ss", f"{ts:.3f}", "-i", str(src),
-                            "-frames:v", "1", "-vf", "scale=-2:480", str(f)], check=True, timeout=60)
-            frames.append(f)
-        args = ["ffmpeg", "-nostdin", "-v", "error", "-y"]
-        for f in frames:
-            args += ["-i", str(f)]
-        args += ["-filter_complex", "[0][1][2]hstack=inputs=3", "-q:v", "4", str(dst)]
-        subprocess.run(args, check=True, timeout=60)
-
-
-# ---------- commands ----------
 
 PRODUCTS_TEMPLATE = """# 产品识别卡
 
@@ -207,261 +52,8 @@ PRODUCTS_TEMPLATE = """# 产品识别卡
 """
 
 
-def cmd_init(a):
-    root = Path(a.library).expanduser().resolve()
-    if not root.is_dir():
-        raise Stop(f"文件夹不存在: {root}")
-    d = data_dir(root)
-    (d / "sheets").mkdir(parents=True, exist_ok=True)
-    if not (d / "products.md").exists():
-        (d / "products.md").write_text(PRODUCTS_TEMPLATE, encoding="utf-8")
-    if not (d / "config.json").exists():
-        save(d / "config.json", config_of(root))
-    if not (d / "index.json").exists():
-        save(d / "index.json", {"schema": SCHEMA, "shots": {}, "sources": {}})
-    if not (d / "ledger.json").exists():
-        save(d / "ledger.json", {"schema": SCHEMA, "uses": []})
-    CONF_DIR.mkdir(parents=True, exist_ok=True)
-    (CONF_DIR / "library.txt").write_text(str(root), encoding="utf-8")
-    out({"ok": True, "library": str(root), "next": f"编辑 {d / 'products.md'} 写清你的产品，然后运行 split"})
-
-
-def cmd_doctor(a):
-    checks = {"python": sys.version.split()[0], "ffmpeg": bool(shutil.which("ffmpeg")),
-              "ffprobe": bool(shutil.which("ffprobe"))}
-    try:
-        root = library_root(a.library)
-        idx = index_of(root)
-        shots = idx["shots"].values()
-        checks.update(library=str(root), products=products_of(root),
-                      shots_total=len(idx["shots"]),
-                      shots_untagged=sum(1 for s in shots if s["status"] == "待打标"),
-                      shots_tagged=sum(1 for s in shots if s["status"] == "已打标"),
-                      locked=(data_dir(root) / "write.lock").exists())
-    except Stop as e:
-        checks["library"] = str(e)
-    checks["ok"] = checks["ffmpeg"] and checks["ffprobe"] and "shots_total" in checks
-    if not (checks["ffmpeg"] and checks["ffprobe"]):
-        checks["fix"] = "运行 act.py setup 自动安装 FFmpeg"
-    elif checks.get("products") in ([], ["示例产品"]):
-        checks["ok"] = False
-        checks["fix"] = "products.md 还是示例：先把「示例产品」换成你自己的产品名、外观和卖点，再开工"
-    out(checks)
-
-
-def walk_videos(root):
-    rendered = set(load(data_dir(root) / "ledger.json", {}).get("renders", []))
-    for p in sorted(root.rglob("*")):
-        rel = p.relative_to(root)
-        if rel.parts[0] == DATA or any(x.startswith(".") for x in rel.parts):
-            continue
-        if p.is_file() and p.suffix.lower() in VIDEO_EXT:
-            if (p.parent / "request.json").exists() or str(p.resolve()) in rendered:
-                continue  # AI 摄影师的需求文件夹、自己剪出来的成片，都不是素材
-            yield p, rel.as_posix()
-
-
-def cmd_scan(a):
-    root = library_root(a.library)
-    idx = index_of(root)
-    new = []
-    for p, rel in walk_videos(root):
-        known = idx["sources"].get(rel)
-        if not known or known["size"] != p.stat().st_size:
-            new.append({"path": rel, "mb": round(p.stat().st_size / 1e6, 1)})
-    out({"library": str(root), "new_videos": len(new), "items": new[: a.limit]})
-
-
-def cmd_split(a):
-    need_ffmpeg()
-    root = library_root(a.library)
-    cfg = config_of(root)
-    if a.all_new:
-        idx = index_of(root)
-        targets = [rel for p, rel in walk_videos(root)
-                   if rel not in idx["sources"] or idx["sources"][rel]["size"] != p.stat().st_size]
-    else:
-        targets = a.paths
-    if not targets:
-        out({"ok": True, "split": 0, "note": "没有新视频"})
-        return
-    targets = targets[: a.max_files]
-    report = []
-    for rel in targets:
-        p = (root / rel).resolve()
-        try:
-            if root not in p.parents or not p.is_file() or p.suffix.lower() not in VIDEO_EXT:
-                raise Stop("只接受素材库里的视频文件（相对路径）")
-            rel = p.relative_to(root).as_posix()
-            before = (p.stat().st_size, p.stat().st_mtime_ns)
-            length = duration(p)
-            if length > cfg["split_max_seconds"]:
-                raise Stop(f"超过 {cfg['split_max_seconds']} 秒，请先手动剪短或调大 config.json")
-            digest = sha256(p)
-            edges = scene_edges(p, length, a.threshold)
-            if len(edges) - 1 > cfg["split_max_shots"]:
-                raise Stop(f"切出 {len(edges)-1} 个镜头，超过上限 {cfg['split_max_shots']}，调高 --threshold 再试")
-            shots = []
-            for i, (s, e) in enumerate(zip(edges, edges[1:]), 1):
-                sid = f"{digest[:10]}-{i:02d}"
-                sheet = data_dir(root) / "sheets" / f"{sid}.jpg"
-                contact_sheet(p, s, e, sheet)
-                shots.append({"id": sid, "source": rel, "source_sha256": digest, "start": round(s, 3),
-                              "end": round(e, 3), "sheet": sheet.relative_to(root).as_posix(),
-                              "status": "待打标", "tags": None, "created": now()})
-            if (p.stat().st_size, p.stat().st_mtime_ns) != before:
-                raise Stop("拆条过程中文件被改动，本次作废")
-            with Lock(root):
-                idx = index_of(root)
-                for s in shots:
-                    old = idx["shots"].get(s["id"])
-                    if old and old["status"] == "已打标":
-                        continue
-                    idx["shots"][s["id"]] = s
-                idx["sources"][rel] = {"size": before[0], "sha256": digest, "seconds": round(length, 2),
-                                       "shots": len(shots), "split_at": now()}
-                save(data_dir(root) / "index.json", idx)
-            report.append({"path": rel, "shots": len(shots)})
-        except (Stop, subprocess.SubprocessError) as e:
-            report.append({"path": rel, "error": str(e)})
-    out({"ok": all("error" not in r for r in report), "results": report,
-         "next": "运行 pending 查看待打标镜头"})
-
-
-def cmd_pending(a):
-    root = library_root(a.library)
-    idx = index_of(root)
-    items = [{"id": s["id"], "sheet": str(root / s["sheet"]), "source": s["source"],
-              "seconds": round(s["end"] - s["start"], 2)}
-             for s in idx["shots"].values() if s["status"] == "待打标"]
-    out({"pending": len(items), "products": products_of(root), "items": items[: a.limit],
-         "next": "逐张看 sheet 图片，按 tag-schema 写 JSON，然后运行 tag --file"})
-
-
-def validate_tag(t, products):
-    errs = []
-    for k in REQUIRED:
-        v = t.get(k)
-        if v is None or v == "" or (v == [] and k != "selling_points"):
-            errs.append(f"缺少 {k}")
-    if t.get("risk_status") not in RISK:
-        errs.append(f"risk_status 只能是 {RISK}")
-    if t.get("product") not in products + ["未识别", "无产品"]:
-        errs.append(f"product 必须是产品识别卡里的名字、「无产品」（画面里本来就没有产品）或「未识别」: {products}")
-    if t.get("product") == "未识别" and t.get("risk_status") == "可直接使用":
-        errs.append("未识别的镜头不能标 可直接使用")
-    hs = t.get("hook_score")
-    if not isinstance(hs, int) or not 1 <= hs <= 10:
-        errs.append("hook_score 是 1-10 的整数")
-    for k in ("selling_points", "script_usage"):
-        if not isinstance(t.get(k), list):
-            errs.append(f"{k} 必须是列表")
-    bad = [u for u in t.get("script_usage") or [] if u not in USAGE]
-    if bad:
-        errs.append(f"script_usage 只能用 {USAGE}")
-    desc = str(t.get("description", ""))
-    if any(w in desc.lower() for w in BANNED_WORDS):
-        errs.append("description 只写看得见的事实；拿不准的写进 notes 并把 risk_status 设为 需要人工确认")
-    return errs
-
-
-def cmd_tag(a):
-    root = library_root(a.library)
-    rows = json.loads(Path(a.file).read_text(encoding="utf-8"))
-    if isinstance(rows, dict):
-        rows = [rows]
-    products = products_of(root)
-    problems, ok = {}, []
-    idx = index_of(root)
-    for t in rows:
-        sid = t.get("id")
-        if sid not in idx["shots"]:
-            problems[str(sid)] = ["素材库里没有这个镜头 id"]
-            continue
-        errs = validate_tag(t, products)
-        if errs:
-            problems[sid] = errs
-        else:
-            ok.append(t)
-    if problems and not a.partial:
-        out({"ok": False, "written": 0, "problems": problems,
-             "note": "整批没写入。修好后重跑，或加 --partial 只写通过的"})
-        sys.exit(1)
-    with Lock(root):
-        idx = index_of(root)
-        for t in ok:
-            s = idx["shots"][t["id"]]
-            s["tags"] = {k: v for k, v in t.items() if k != "id"}
-            if s["source"].startswith("AI镜头/"):
-                s["tags"]["ai_generated"] = True
-            s["status"] = "已打标"
-            s["tagged_at"] = now()
-            s["tagged_by"] = a.by
-        save(data_dir(root) / "index.json", idx)
-    out({"ok": not problems, "written": len(ok), "problems": problems})
-
-
-def uses_of(root):
-    led = load(data_dir(root) / "ledger.json", {"uses": []})
-    c, seen = {}, set()
-    for u in led["uses"]:
-        key = (u["shot"], u.get("plan") or u.get("video"))
-        if key in seen:
-            continue  # 同一条视频出多个画幅，只算用一次
-        seen.add(key)
-        c[u["shot"]] = c.get(u["shot"], 0) + 1
-    return c
-
-
-def tokens(text):
-    text = text.lower()
-    words = re.findall(r"[a-z0-9]+", text)
-    cjk = re.findall(r"[\u4e00-\u9fff]", text)
-    return set(words) | {a + b for a, b in zip(cjk, cjk[1:])} | set(cjk)
-
-
-def cmd_find(a):
-    root = library_root(a.library)
-    idx = index_of(root)
-    cap = config_of(root)["max_uses"]
-    used = uses_of(root)
-    q = tokens(a.query)
-    hits = []
-    for s in idx["shots"].values():
-        t = s.get("tags")
-        if s["status"] != "已打标" or not t:
-            continue
-        if a.product and t["product"] not in (a.product, "无产品"):
-            continue
-        if a.usage and a.usage not in t["script_usage"]:
-            continue
-        if a.no_ai and t.get("ai_generated"):
-            continue
-        if t["risk_status"] in ("画面不可用",) or (t["risk_status"] != "可直接使用" and not a.include_review):
-            continue
-        n = used.get(s["id"], 0)
-        if n >= cap and not a.include_used:
-            continue
-        hay = " ".join(str(v) for k, v in t.items() if k != "notes")
-        score = len(q & tokens(hay)) + (t["hook_score"] / 10 if a.usage == "hook" else 0)
-        if score <= 0 and q:
-            continue
-        hits.append({"id": s["id"], "score": round(score, 2), "title": t["shot_title"],
-                     "description": t["description"], "product": t["product"],
-                     "usage": t["script_usage"], "seconds": round(s["end"] - s["start"], 2),
-                     "ai_generated": bool(t.get("ai_generated")),
-                     "used": n, "risk": t["risk_status"], "sheet": str(root / s["sheet"])})
-    hits.sort(key=lambda h: (-h["score"], h["used"]))
-    out({"query": a.query, "found": len(hits), "items": hits[: a.limit]})
-
-
-def cmd_show(a):
-    root = library_root(a.library)
-    s = index_of(root)["shots"].get(a.id)
-    if not s:
-        raise Stop("没有这个镜头 id")
-    s = dict(s, used=uses_of(root).get(a.id, 0), source_abs=str(root / s["source"]), sheet_abs=str(root / s["sheet"]))
-    out(s)
+def out(obj):
+    print(json.dumps(obj, ensure_ascii=False, indent=2))
 
 
 # ---------- plan & render ----------
@@ -665,58 +257,34 @@ def cmd_render(a):
          "ledger": "未记账（--no-ledger 试片）" if a.no_ledger else "已记账"})
 
 
-def cmd_usage(a):
-    root = library_root(a.library)
-    cap = config_of(root)["max_uses"]
-    used = uses_of(root)
-    idx = index_of(root)
-    tagged = [s for s in idx["shots"].values() if s["status"] == "已打标"]
-    out({"max_uses": cap, "tagged": len(tagged),
-         "fresh": sum(1 for s in tagged if used.get(s["id"], 0) == 0),
-         "used_up": sum(1 for s in tagged if used.get(s["id"], 0) >= cap),
-         "top": sorted(({"id": k, "uses": v} for k, v in used.items()), key=lambda x: -x["uses"])[:10]})
-
-
-def _library_first(argv):
-    """Allow --library anywhere on the command line (argparse wants it before the subcommand)."""
-    argv = list(argv)
-    for i, x in enumerate(argv):
-        if x == "--library" and i + 1 < len(argv):
-            return [x, argv[i + 1]] + argv[:i] + argv[i + 2:]
-        if x.startswith("--library="):
-            return [x] + argv[:i] + argv[i + 1:]
-    return argv
 
 
 def main(argv=None):
-    p = argparse.ArgumentParser(prog="act.py", description="ReelCrew shot library")
-    p.add_argument("--library", help="素材库文件夹（默认用 init 记住的那个，或环境变量 REELCREW_LIBRARY）")
-    p.add_argument("--version", action="version", version=VERSION)
+    argv = list(sys.argv[1:] if argv is None else argv)
+    argv = cm._library_first(argv)
+    rest = argv[2:] if argv[:1] == ["--library"] else argv[1:] if argv and argv[0].startswith("--library=") else argv
+    cmd = next((x for x in rest if not x.startswith("-")), None)
+    if cmd not in ("check", "render"):
+        if cmd == "init":
+            # ReelCrew's product card also carries selling points and specs for the 编导
+            try:
+                res = cm.run(argv)
+            except Stop as e:
+                out({"ok": False, "stop": str(e)}); sys.exit(2)
+            pm = Path(res["data"]) / "products.md"
+            if pm.read_text(encoding="utf-8") == cm.PRODUCTS_TEMPLATE:
+                pm.write_text(PRODUCTS_TEMPLATE, encoding="utf-8")
+            out(res)
+            return
+        return cm.main(argv)
+    p = argparse.ArgumentParser(prog="act.py", description="ReelCrew: check / render a plan (other commands: ClipMind)")
+    p.add_argument("--library")
     sub = p.add_subparsers(dest="cmd", required=True)
-    s = sub.add_parser("init"); s.add_argument("library_path", nargs="?")
-    sub.add_parser("doctor")
-    sub.add_parser("setup")
-    s = sub.add_parser("scan"); s.add_argument("--limit", type=int, default=50)
-    s = sub.add_parser("split"); s.add_argument("paths", nargs="*"); s.add_argument("--all-new", action="store_true")
-    s.add_argument("--threshold", type=float, default=0.32); s.add_argument("--max-files", type=int, default=20)
-    s = sub.add_parser("pending"); s.add_argument("--limit", type=int, default=30)
-    s = sub.add_parser("tag"); s.add_argument("--file", required=True); s.add_argument("--by", default="ai")
-    s.add_argument("--partial", action="store_true")
-    s = sub.add_parser("find"); s.add_argument("query", nargs="?", default="")
-    s.add_argument("--product"); s.add_argument("--usage", choices=USAGE); s.add_argument("--limit", type=int, default=10)
-    s.add_argument("--include-review", action="store_true"); s.add_argument("--include-used", action="store_true")
-    s.add_argument("--no-ai", action="store_true", help="不要 AI 生成的镜头")
-    s = sub.add_parser("show"); s.add_argument("id")
     s = sub.add_parser("check"); s.add_argument("plan")
     s = sub.add_parser("render"); s.add_argument("plan"); s.add_argument("--out", required=True)
     s.add_argument("--overwrite", action="store_true"); s.add_argument("--no-ledger", action="store_true")
     s.add_argument("--format", help="画幅：9:16（默认）3:4 4:5 1:1 16:9 4:3，或 1080x1440"); s.add_argument("--fps", type=int)
-    sub.add_parser("usage")
-    a = p.parse_args(_library_first(sys.argv[1:] if argv is None else argv))
-    if a.cmd == "init":
-        a.library = a.library_path or a.library
-        if not a.library:
-            p.error("init 需要素材文件夹路径")
+    a = p.parse_args(argv)
     try:
         globals()["cmd_" + a.cmd](a)
     except Stop as e:
