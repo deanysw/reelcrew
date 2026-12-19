@@ -16,6 +16,10 @@ from pathlib import Path
 sys.dont_write_bytecode = True
 API = "https://api.elevenlabs.io/v1"
 CONF_DIR = Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config")) / "reelcrew"
+# FFmpeg that ClipMind's `setup` downloaded when there was no package manager
+_CM_BIN = Path(os.environ.get("XDG_DATA_HOME", Path.home() / ".local" / "share")) / "clipmind" / "bin"
+if _CM_BIN.is_dir():
+    os.environ["PATH"] = str(_CM_BIN) + os.pathsep + os.environ.get("PATH", "")
 KEY_FILE = CONF_DIR / "elevenlabs.key"
 DEFAULT_MODEL = "eleven_multilingual_v2"
 
