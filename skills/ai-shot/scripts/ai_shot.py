@@ -74,13 +74,41 @@ def cmd_brief(a):
 
 # ---------- api: seedance ----------
 
+GET_KEY = "https://console.byteplus.com/ark"
+
+
+def save_key(k):
+    act.CONF_DIR.mkdir(parents=True, exist_ok=True)
+    KEY_FILE.write_text(k, encoding="utf-8")
+    os.chmod(KEY_FILE, 0o600)
+
+
+def ask_key():
+    """缺 Key 时主动问：终端里直接问；被 AI 助手调用时返回结构化提示，让助手去问用户。"""
+    script = Path(__file__).resolve()
+    if sys.stdin.isatty() and sys.stderr.isatty():
+        print("这一步要用 Seedance 生成镜头，但还没有 API Key（BytePlus ModelArk）。", file=sys.stderr)
+        print(f"  有的话：直接粘贴回车（不会显示，只存本机）。没有可以去这里开通：{GET_KEY}", file=sys.stderr)
+        print("  不想用 API：直接回车，改用视频工具的 MCP，或在任意 AI 视频工具里生成后 import。", file=sys.stderr)
+        k = getpass.getpass("ModelArk API Key: ").strip()
+        if k:
+            save_key(k)
+            print(f"已保存到 {KEY_FILE}（权限 600），继续。", file=sys.stderr)
+            return k
+    out({"ok": False, "need_key": "seedance",
+         "ask_user": "这一步要用 Seedance 生成镜头，你有 BytePlus ModelArk 的 API Key 吗？",
+         "if_yes": f"请在你自己的终端里运行：python3 {script} set-key ，粘贴后回车（不会显示）。别把 Key 发在聊天里。",
+         "if_no": [f"去 {GET_KEY} 开通拿一个",
+                   "有接了视频工具的 MCP（如 LibTV）就让助手直接用它",
+                   "在任意 AI 视频工具里按 request.json 的 prompt 生成，再 ai_shot.py import"]})
+    sys.exit(5)
+
+
 def ark_key():
     k = os.environ.get("ARK_API_KEY")
     if not k and KEY_FILE.is_file():
         k = KEY_FILE.read_text(encoding="utf-8").strip()
-    if not k:
-        stop("没有 Seedance（BytePlus ModelArk）API Key。运行 ai_shot.py set-key；不想用 API 就走 MCP 或手动生成后 import")
-    return k
+    return k or ask_key()
 
 
 def ark(method, path, body=None):
@@ -104,9 +132,7 @@ def cmd_set_key(a):
     k = getpass.getpass("粘贴 BytePlus ModelArk API Key（不会显示）: ").strip()
     if not k:
         stop("没有输入")
-    act.CONF_DIR.mkdir(parents=True, exist_ok=True)
-    KEY_FILE.write_text(k, encoding="utf-8")
-    os.chmod(KEY_FILE, 0o600)
+    save_key(k)
     out({"ok": True, "saved": str(KEY_FILE)})
 
 
