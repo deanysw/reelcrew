@@ -240,6 +240,11 @@ def cmd_doctor(a):
                       locked=(data_dir(root) / "write.lock").exists())
     except Stop as e:
         checks["library"] = str(e)
+    checks["keys"] = {
+        "elevenlabs": "已配置" if os.environ.get("ELEVENLABS_API_KEY") or (CONF_DIR / "elevenlabs.key").is_file()
+        else "没有（配音时会问你；也可用免费系统声音）",
+        "seedance": "已配置" if os.environ.get("ARK_API_KEY") or (CONF_DIR / "seedance.key").is_file()
+        else "没有（生成 AI 镜头时会问你；也可用 MCP 或手动导入）"}
     checks["ok"] = checks["ffmpeg"] and checks["ffprobe"] and "shots_total" in checks
     if not (checks["ffmpeg"] and checks["ffprobe"]):
         checks["fix"] = "运行 act.py setup 自动安装 FFmpeg"

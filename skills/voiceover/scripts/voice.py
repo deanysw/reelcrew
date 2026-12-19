@@ -29,13 +29,41 @@ def stop(msg, code=2):
     sys.exit(code)
 
 
+GET_KEY = "https://elevenlabs.io/app/settings/api-keys"
+
+
+def save_key(k):
+    CONF_DIR.mkdir(parents=True, exist_ok=True)
+    KEY_FILE.write_text(k, encoding="utf-8")
+    os.chmod(KEY_FILE, 0o600)
+
+
+def ask_key():
+    """缺 Key 时主动问。在终端里直接问；被 AI 助手调用（没有终端）时，返回结构化提示让助手去问用户。"""
+    script = Path(__file__).resolve()
+    if sys.stdin.isatty() and sys.stderr.isatty():
+        print("这一步要用 ElevenLabs 配音，但还没有 API Key。", file=sys.stderr)
+        print(f"  有的话：直接粘贴回车（不会显示，只存本机）。没有可以去这里免费注册拿一个：{GET_KEY}", file=sys.stderr)
+        print("  不想用 ElevenLabs：直接回车，然后改用 --provider system（免费系统声音）或 import（自己录的）。", file=sys.stderr)
+        k = getpass.getpass("ElevenLabs API Key: ").strip()
+        if k:
+            save_key(k)
+            print(f"已保存到 {KEY_FILE}（权限 600），继续。", file=sys.stderr)
+            return k
+    out({"ok": False, "need_key": "elevenlabs",
+         "ask_user": "这一步要用 ElevenLabs 配音，你有 API Key 吗？",
+         "if_yes": f"请在你自己的终端里运行：python3 {script} set-key ，粘贴后回车（不会显示）。别把 Key 发在聊天里。",
+         "if_no": [f"去 {GET_KEY} 注册拿一个（有免费额度）",
+                   "先用免费系统声音：make 加 --provider system",
+                   "用别的工具或自己录：voice.py import"]})
+    sys.exit(5)
+
+
 def api_key():
     k = os.environ.get("ELEVENLABS_API_KEY")
     if not k and KEY_FILE.is_file():
         k = KEY_FILE.read_text(encoding="utf-8").strip()
-    if not k:
-        stop("没有 ElevenLabs Key。运行: voice.py set-key （输入时不显示，不要把 Key 发在聊天里）")
-    return k
+    return k or ask_key()
 
 
 def request(path, body=None, accept="application/json"):
@@ -57,9 +85,7 @@ def cmd_set_key(a):
     k = getpass.getpass("粘贴 ElevenLabs API Key（不会显示）: ").strip()
     if not k:
         stop("没有输入")
-    CONF_DIR.mkdir(parents=True, exist_ok=True)
-    KEY_FILE.write_text(k, encoding="utf-8")
-    os.chmod(KEY_FILE, 0o600)
+    save_key(k)
     out({"ok": True, "saved": str(KEY_FILE), "note": "只保存在本机，权限 600"})
 
 
