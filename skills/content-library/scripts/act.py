@@ -64,6 +64,25 @@ def load_plan(path):
     return plan, base
 
 
+def shot_ref(x):
+    """A plan shot is an id, or {"id", "in", "out"} to use only part of it (seconds from the shot's own start)."""
+    if isinstance(x, dict):
+        return x.get("id"), x.get("in"), x.get("out")
+    return x, None, None
+
+
+def shot_window(s, cin, cout):
+    """Absolute (start, end) in the source for a shot, optionally trimmed to in/out."""
+    a = s["start"] + float(cin or 0)
+    b = s["start"] + float(cout) if cout is not None else s["end"]
+    return a, min(b, s["end"])
+
+
+def missing_of(ln):
+    """A line marked as still missing footage: {"missing": "画面描述"} (shots may be empty)."""
+    return ln.get("missing") if isinstance(ln.get("missing"), str) and ln.get("missing").strip() else None
+
+
 def check_plan(root, plan, base):
     idx = index_of(root)
     cap = config_of(root)["max_uses"]
@@ -89,15 +108,26 @@ def check_plan(root, plan, base):
         errs.append(f"配音有 {len(voice['lines'])} 句，plan 有 {len(lines)} 句，要一一对应")
     count = {}
     for i, ln in enumerate(lines, 1):
-        if not ln.get("shots"):
-            errs.append(f"第 {i} 句没有选镜头")
+        if not ln.get("shots") and not missing_of(ln):
+            errs.append(f"第 {i} 句没有选镜头（真的没有合适的，就写 \"missing\": \"缺什么画面\"）")
         if not voice and not ln.get("seconds"):
             errs.append(f"第 {i} 句没有配音，需要写 seconds")
-        for sid in ln.get("shots", []):
+        if missing_of(ln):
+            continue  # 缺镜头的句子出字卡，不用镜头
+        for ref in ln.get("shots", []):
+            sid, cin, cout = shot_ref(ref)
             s = idx["shots"].get(sid)
             if not s:
                 errs.append(f"第 {i} 句: 镜头 {sid} 不存在")
                 continue
+            length = s["end"] - s["start"]
+            if cin is not None or cout is not None:
+                try:
+                    a0, b0 = float(cin or 0), float(cout) if cout is not None else length
+                except (TypeError, ValueError):
+                    a0, b0 = -1, -1
+                if not (0 <= a0 < b0 <= length + 0.05) or b0 - a0 < 0.3:
+                    errs.append(f"第 {i} 句: 镜头 {sid} 的入出点 in={cin} out={cout} 不对（镜头长 {length:.2f} 秒，至少用 0.3 秒）")
             if s["status"] != "已打标":
                 errs.append(f"第 {i} 句: 镜头 {sid} 还没打标")
             elif s["tags"]["risk_status"] == "画面不可用":
@@ -157,7 +187,7 @@ def cmd_render(a):
           f"setsar=1,format=yuv420p")
     with tempfile.TemporaryDirectory() as td:
         td = Path(td)
-        parts, cues, audios, t = [], [], [], 0.0
+        parts, cues, audios, gaps, t = [], [], [], [], 0.0
         for i, ln in enumerate(plan["lines"]):
             if voice:
                 vl = voice["lines"][i]
@@ -166,16 +196,30 @@ def cmd_render(a):
                 audios.append((audio, dur))
             else:
                 dur = float(ln["seconds"])
+            miss = missing_of(ln)
+            if miss:
+                # 缺镜头：先出一张深色字卡占位，字幕标出缺什么，成片能看节奏，补拍后换掉
+                part = td / f"p{i:03d}_00.mp4"
+                subprocess.run(["ffmpeg", "-nostdin", "-v", "error", "-y", "-f", "lavfi", "-i",
+                                f"color=c=0x1f2937:s={W}x{H}:r={FPS}:d={dur:.3f}", "-vf", "format=yuv420p",
+                                "-c:v", "libx264", "-preset", "veryfast", "-crf", "18", str(part)],
+                               check=True, timeout=120)
+                parts.append(part)
+                gaps.append({"line": i, "text": ln.get("text", ""), "missing": miss})
+                cues.append((t, t + dur, f"【待补拍】{miss}"))
+                t += dur
+                continue
             each = dur / len(ln["shots"])
-            for j, sid in enumerate(ln["shots"]):
+            for j, ref in enumerate(ln["shots"]):
+                sid, cin, cout = shot_ref(ref)
                 s = idx["shots"][sid]
-                avail = s["end"] - s["start"]
-                take = min(each, avail)
+                start, end = shot_window(s, cin, cout)
+                take = min(each, end - start)
                 tpad = each - take
                 part = td / f"p{i:03d}_{j:02d}.mp4"
                 f = vf + (f",tpad=stop_mode=clone:stop_duration={tpad:.3f}" if tpad > 0.01 else "")
                 # -t must be an input option: as an output option it would cut off the freeze padding
-                subprocess.run(["ffmpeg", "-nostdin", "-v", "error", "-y", "-ss", f"{s['start']:.3f}",
+                subprocess.run(["ffmpeg", "-nostdin", "-v", "error", "-y", "-ss", f"{start:.3f}",
                                 "-t", f"{take:.3f}", "-i", str(root / s["source"]), "-an", "-vf", f,
                                 "-c:v", "libx264", "-preset", "veryfast", "-crf", "18", str(part)],
                                check=True, timeout=600)
@@ -234,27 +278,39 @@ def cmd_render(a):
                                 capture_output=True, text=True).stdout.strip() or final)
     if abs(final - t) > 0.5 or abs(vdur - t) > 0.5:
         raise Stop(f"成片时长 {final:.2f}s 与计划 {t:.2f}s 不符，请检查")
-    if not a.no_ledger:
+    shoot_list = None
+    if gaps:
+        shoot_list = dst.with_name(dst.stem + "-补拍清单.md")
+        shoot_list.write_text(f"# 补拍清单：{plan.get('title') or Path(a.plan).stem}\n\n| 句子 | 台词 | 缺什么画面 |\n|---|---|---|\n"
+                              + "".join(f"| {g['line']} | {g['text']} | {g['missing']} |\n" for g in gaps),
+                              encoding="utf-8")
+    final_cut = not a.no_ledger and not gaps  # 有缺镜头的只是样片，不记账、不算成片
+    if final_cut:
         with Lock(root):
             led = load(data_dir(root) / "ledger.json", {"schema": SCHEMA, "uses": []})
             pid = plan.get("title") or Path(a.plan).stem
             done = {(u["shot"], u.get("plan")) for u in led["uses"]}
             for ln in plan["lines"]:
-                for sid in ln["shots"]:
+                for sid in (shot_ref(r)[0] for r in ln.get("shots", [])):
                     if (sid, pid) not in done:
                         led["uses"].append({"shot": sid, "video": dst.name, "plan": pid, "at": now()})
                         done.add((sid, pid))
             save(data_dir(root) / "ledger.json", led)
     with Lock(root):
         led = load(data_dir(root) / "ledger.json", {"schema": SCHEMA, "uses": []})
-        outs = led.setdefault("renders", [])
+        outs = led.setdefault("renders", [])          # every output, so it is never scanned as footage
+        finals = led.setdefault("finals", [])         # only real cuts count as 成片
         if str(dst.resolve()) not in outs:
             outs.append(str(dst.resolve()))
-            save(data_dir(root) / "ledger.json", led)
+        if final_cut and str(dst.resolve()) not in finals:
+            finals.append(str(dst.resolve()))
+        save(data_dir(root) / "ledger.json", led)
     out({"ok": True, "video": str(dst), "seconds": round(final, 2), "size": f"{W}x{H}@{FPS}",
-         "shots_used": sum(len(l["shots"]) for l in plan["lines"]),
-         "ai_shots": sum(1 for l in plan["lines"] for sid in l["shots"] if (idx["shots"][sid]["tags"] or {}).get("ai_generated")),
-         "ledger": "未记账（--no-ledger 试片）" if a.no_ledger else "已记账"})
+         "shots_used": sum(len(l.get("shots") or []) for l in plan["lines"] if not missing_of(l)),
+         "ai_shots": sum(1 for l in plan["lines"] if not missing_of(l) for r in l.get("shots") or []
+                         if (idx["shots"][shot_ref(r)[0]]["tags"] or {}).get("ai_generated")),
+         "missing_lines": len(gaps), "shoot_list": str(shoot_list) if shoot_list else None,
+         "ledger": "已记账" if final_cut else ("未记账（有缺镜头，这是样片）" if gaps else "未记账（--no-ledger 试片）")})
 
 
 
@@ -293,7 +349,7 @@ def cmd_next(a):
     keys = {"elevenlabs": bool(os.environ.get("ELEVENLABS_API_KEY") or (CONF_DIR / "elevenlabs.key").is_file()),
             "seedance": bool(os.environ.get("ARK_API_KEY") or (CONF_DIR / "seedance.key").is_file())}
     if not (shutil.which("ffmpeg") and shutil.which("ffprobe")):
-        return out(_step("setup", "先装一下视频处理工具 FFmpeg，我来装，大概一两分钟。",
+        return out(_step("setup", "先装一下视频处理工具 FFmpeg，我来装，大概一两分钟（没有 Homebrew 也行，会直接下载免安装版）。",
                          do="act.py setup", why="切镜头、剪片都要用它"))
     try:
         root = library_root(a.library)
@@ -329,7 +385,7 @@ def cmd_next(a):
     voiced = {f.parent.name for f in _files_under(root, "manifest.json")}
     todo_voice = [f for f in scripts if f.stem not in voiced]
     plans = list(_files_under(root, "plan*.json"))
-    if todo_voice and not plans:
+    if not (set(f.stem for f in scripts) & voiced) and not plans:  # 一版都还没配音，才停在配音这步
         pick = todo_voice[-1]
         tip = "用 ElevenLabs 配（你已经配好 Key）" if keys["elevenlabs"] else \
             "还没有配音 Key：可以先用免费的系统声音试听，满意再换 ElevenLabs"
@@ -343,11 +399,15 @@ def cmd_next(a):
     done_plans = {u.get("plan") for u in led.get("uses", [])}
     todo = [p for p in plans if (load(p, {}).get("title") or p.stem) not in done_plans]
     if todo:
+        plan = load(todo[0], {})
+        gaps = [ln.get("missing") for ln in plan.get("lines", []) if isinstance(ln.get("missing"), str) and ln["missing"].strip()]
+        extra = {"note": f"分镜里有 {len(gaps)} 句缺镜头（{'；'.join(gaps[:3])}）：会先出字卡占位并生成补拍清单；"
+                         "场景类可以交给 ai-shot，产品特写只能补拍"} if gaps else {}
         return out(_step("edit", "镜头配好了，可以出片了。先出一版试片给你看。",
                          ask="发哪个平台？（抖音/TikTok 竖屏 9:16，小红书 3:4，B 站/YouTube 横屏 16:9）",
                          do=f"act.py check \"{todo[0]}\" → act.py render ... --no-ledger 试片",
-                         skill="auto-edit", note="分镜里有缺镜头的句子：场景类交给 ai-shot，产品特写只能补拍"))
-    return out(_step("done", f"这一轮都做完了：{len(led.get('renders', []))} 条成片。想做下一条，就写新脚本；拍了新素材，丢进素材库再叫我。",
+                         skill="auto-edit", **extra))
+    return out(_step("done", f"这一轮都做完了：{len(led.get('finals', []))} 条成片。想做下一条，就写新脚本；拍了新素材，丢进素材库再叫我。",
                      ask="接下来想做什么？", fresh=sum(1 for s in tagged if uses_of(root).get(s["id"], 0) == 0)))
 
 

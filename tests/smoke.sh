@@ -40,4 +40,18 @@ $A render "$T/work/plan.json" --out "$T/work/wide.mp4" --format 16:9 --no-ledger
 ffprobe -v error -select_streams v:0 -show_entries stream=width,height -of csv=p=0 "$T/work/wide.mp4" | grep -q "1920,1080"
 [ -f "$T/lib/.clipmind/products.md" ] && grep -q "适合谁" "$T/lib/.clipmind/products.md"   # ReelCrew product card
 $A find "测试" | grep -q '"found"'                                                        # library commands go to ClipMind
+# shot in/out points and a line still missing footage: renders with a placeholder card + shoot list, no ledger
+python3 - "$T" $ids <<'PY2'
+import json,sys
+T,ids=sys.argv[1],sys.argv[2:]
+json.dump({"title":"gap-test","lines":[{"text":"One.","seconds":1.5,"shots":[{"id":ids[0],"in":0.5,"out":2.0}]},
+                                      {"text":"Two.","seconds":1.5,"missing":"手拿产品走在雪地里"}]},open(f"{T}/work/gap.json","w"),ensure_ascii=False)
+json.dump({"lines":[{"text":"x","seconds":1,"shots":[{"id":ids[0],"in":2,"out":1}]}]},open(f"{T}/work/badcut.json","w"))
+PY2
+$A check "$T/work/gap.json" >/dev/null
+if $A check "$T/work/badcut.json" >/dev/null; then echo "bad in/out should fail"; exit 1; fi
+r=$($A render "$T/work/gap.json" --out "$T/work/gap.mp4")
+echo "$r" | grep -q '"missing_lines": 1'
+grep -q "雪地" "$T/work/gap-补拍清单.md"
+! grep -q '"gap-test"' "$T/lib/.clipmind/ledger.json"
 echo "smoke test passed (shots: $(echo $ids | wc -w))"
