@@ -223,6 +223,7 @@ def main():
     s.add_argument("--out")
     a = p.parse_args()
     if a.cmd == "make" and a.provider == "elevenlabs" and a.voice == "default" and not a.dry_run:
+        api_key()  # 先确认有没有 Key（没有就问），再要声音
         stop("ElevenLabs 需要 --voice <voice_id>，先运行 voices 查看")
     {"import": cmd_import, "set-key": cmd_set_key, "voices": cmd_voices, "balance": cmd_balance, "make": cmd_make}[a.cmd](a)
 

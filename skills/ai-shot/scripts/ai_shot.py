@@ -208,7 +208,7 @@ def split_into_library(root, dst, lib_arg):
     cmd = [sys.executable, str(HERE.parents[2] / "content-library" / "scripts" / "act.py")]
     if lib_arg:
         cmd += ["--library", lib_arg]
-    r = subprocess.run(cmd + ["split", rel, "--threshold", "0.6"], capture_output=True, text=True)
+    r = subprocess.run(cmd + ["split", rel], capture_output=True, text=True)  # 用默认阈值：AI 片镜头变化柔和，0.6 会只切出 1 个
     try:
         res = json.loads(r.stdout)
     except ValueError:
