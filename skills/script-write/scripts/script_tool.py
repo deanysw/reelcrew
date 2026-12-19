@@ -68,10 +68,20 @@ def numbers(text):
     """数字（去掉千分位逗号）+ 英文数字词，统一成阿拉伯数字比较。"""
     text = re.sub(r"(?<=\d),(?=\d{3}(?!\d))", "", text)
     found = set(re.findall(r"\d+(?:\.\d+)?", text))
-    for w in re.findall(r"[a-z]+", text.lower()):
-        if w in NUM_WORDS:
+    # A number word is a claim only when it counts something measurable ("three devices", "ten hours"),
+    # not in plain talk like "three things" or "half the time".
+    words = re.findall(r"[a-z%]+", text.lower())
+    for i, w in enumerate(words):
+        if w in NUM_WORDS and i + 1 < len(words) and words[i + 1] in SPEC_UNITS:
             found.add(NUM_WORDS[w])
     return found
+
+
+SPEC_UNITS = set("""hour hours hr hrs minute minutes min mins second seconds sec secs day days week weeks month months
+year years mah wh w watt watts v volt volts amp amps a device devices port ports phone phones gadget gadgets
+charge charges charger chargers cable cables ft feet foot inch inches lb lbs pound pounds oz ounce ounces g gram grams
+kg mm cm meter meters percent % times x pack pcs piece pieces dollar dollars bucks color colors size sizes
+full fast""".split())
 
 
 def cmd_lint(a):

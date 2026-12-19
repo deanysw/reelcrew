@@ -4,7 +4,8 @@ set -euo pipefail
 here="$(cd "$(dirname "$0")/.." && pwd)"
 [ -n "${CLIPMIND_HOME:-}" ] || [ -d "$here/vendor/clipmind" ] || git clone -q --depth 1 https://github.com/deanysw/clipmind.git "$here/vendor/clipmind"
 T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
-export XDG_CONFIG_HOME="$T/conf"
+export PATH="${XDG_DATA_HOME:-$HOME/.local/share}/clipmind/bin:$PATH"   # FFmpeg from `act.py setup`
+export XDG_CONFIG_HOME="$T/conf" XDG_CACHE_HOME="$T/cache"
 A="python3 $here/skills/content-library/scripts/act.py"
 V="python3 $here/skills/voiceover/scripts/voice.py"
 mkdir -p "$T/lib/raw" "$T/work"
@@ -54,4 +55,24 @@ r=$($A render "$T/work/gap.json" --out "$T/work/gap.mp4")
 echo "$r" | grep -q '"missing_lines": 1'
 grep -q "雪地" "$T/work/gap-补拍清单.md"
 ! grep -q '"gap-test"' "$T/lib/.clipmind/ledger.json"
+grep -q "第 2 句" "$T/work/gap-补拍清单.md"                       # sentences counted from 1
+# a dry run never overwrites real audio: it goes to its own folder
+mkdir -p "$T/work/real"; printf 'One.\n' > "$T/work/real.txt"
+echo '{"provider":"elevenlabs","dry_run":false,"lines":[]}' > "$T/work/real/manifest.json"
+$V make "$T/work/real.txt" --dry-run --out "$T/work/real" >/dev/null
+grep -q '"dry_run": false' "$T/work/real/manifest.json" && [ -f "$T/work/real-试配/line-01.mp3" ]
+# same plan in two sizes = one finished video; next lists warnings
+$A render "$T/work/plan.json" --out "$T/work/out-34.mp4" --format 3:4 >/dev/null
+$A next | python3 -c "import json,sys;d=json.load(sys.stdin);assert isinstance(d['warnings'],list),d"
+python3 - "$here/skills/content-library/scripts" "$T" <<'PY'
+import sys,json; sys.argv=[sys.argv[0]]+sys.argv[1:]; sys.path.insert(0,sys.argv[1]); import act
+led=json.load(open(sys.argv[2]+"/lib/.clipmind/ledger.json"))
+assert act._finals_count(led)[0]==1, led["finals"]
+w=act.wrap_caption("这是一句很长很长的中文字幕，需要自动换行才能放得下", 1080, 1920, 13)
+assert "\n" in w and all(len(x)<=12 for x in w.split("\n")), w
+assert act.wrap_caption("Short line.", 1080, 1920, 13)=="Short line."
+PY
+# an interrupted render is reported by next
+echo '{"video":"/x/broken.mp4","plan":"p","plan_file":"/x/p.json"}' > "$T/lib/.clipmind/render-pending.json"
+$A next | grep -q render_not_booked
 echo "smoke test passed (shots: $(echo $ids | wc -w))"

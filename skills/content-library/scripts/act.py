@@ -5,7 +5,7 @@ The shot library itself (init / scan / split / tag / find / show / use / usage /
 is ClipMind: https://github.com/deanysw/clipmind. This file adds what only an editing crew needs:
 check and render a plan.json into a finished video. Every other command is passed to ClipMind.
 """
-import argparse, json, os, re, shutil, subprocess, sys, tempfile
+import argparse, json, math, os, re, shutil, subprocess, sys, tempfile
 from pathlib import Path
 
 sys.dont_write_bytecode = True
@@ -20,8 +20,9 @@ def _find_clipmind():
     for c in cands:
         if c and (Path(c) / "clipmind.py").is_file():
             return str(c)
-    print(json.dumps({"ok": False, "stop": "没找到 ClipMind 素材库。在 ReelCrew 文件夹里重新运行 ./install.sh"},
-                     ensure_ascii=False))
+    print(json.dumps({"ok": False, "stop": "没找到 ClipMind 素材库（ReelCrew 用它管素材）。",
+                      "explain": "没找到 ClipMind 素材库（ReelCrew 用它管素材）。",
+                      "fix": "在 ReelCrew 文件夹里重新运行 ./install.sh，它会自动下载 ClipMind"}, ensure_ascii=False))
     sys.exit(2)
 
 
@@ -30,7 +31,8 @@ import clipmind as cm  # noqa: E402
 from clipmind import (Stop, Lock, now, load, save, library_root, data_dir, index_of, config_of,  # noqa: E402,F401
                       products_of, uses_of, need_ffmpeg, duration, USAGE, RISK)
 
-VERSION = "0.2.0"
+cm.PROG = "act.py"  # ClipMind's hints name the command the user actually runs
+VERSION = "0.2.1"
 SCHEMA = cm.SCHEMA
 CONF_DIR = Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config")) / "reelcrew"
 FORMATS = {"9:16": (1080, 1920), "3:4": (1080, 1440), "4:5": (1080, 1350), "1:1": (1080, 1080),
@@ -53,7 +55,94 @@ PRODUCTS_TEMPLATE = """# 产品识别卡
 
 
 def out(obj):
-    print(json.dumps(obj, ensure_ascii=False, indent=2))
+    print(json.dumps(cm.hint_all(obj), ensure_ascii=False, indent=2))
+
+
+# ---------- captions: a font that has Chinese, and line breaks libass won't make ----------
+
+FONT_CANDIDATES = [  # (file, family) — first one present wins
+    ("/System/Library/Fonts/Hiragino Sans GB.ttc", "Hiragino Sans GB"),
+    ("/System/Library/Fonts/STHeiti Medium.ttc", "Heiti SC"),
+    ("/System/Library/Fonts/STHeiti Light.ttc", "Heiti SC"),
+    ("/Library/Fonts/Arial Unicode.ttf", "Arial Unicode MS"),
+    ("C:/Windows/Fonts/msyh.ttc", "Microsoft YaHei"),
+    ("C:/Windows/Fonts/simhei.ttf", "SimHei"),
+    ("/usr/share/fonts/opentype/noto/NotoSansCJK-Bold.ttc", "Noto Sans CJK SC"),
+    ("/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc", "Noto Sans CJK SC"),
+    ("/usr/share/fonts/noto-cjk/NotoSansCJK-Regular.ttc", "Noto Sans CJK SC"),
+    ("/usr/share/fonts/truetype/wqy/wqy-zenhei.ttc", "WenQuanYi Zen Hei"),
+    ("/usr/share/fonts/truetype/wqy/wqy-microhei.ttc", "WenQuanYi Micro Hei"),
+]
+
+
+def caption_font(plan):
+    """(font file, family). A static FFmpeg has no font lookup of its own, so without this Chinese shows as boxes.
+    Override with plan caption_font + caption_fontfile, or env REELCREW_FONT=<file>|<family>."""
+    if plan.get("caption_fontfile") and plan.get("caption_font"):
+        return str(Path(plan["caption_fontfile"]).expanduser()), plan["caption_font"]
+    env = os.environ.get("REELCREW_FONT", "")
+    if "|" in env:
+        fp, fam = env.split("|", 1)
+        if Path(fp).expanduser().is_file():
+            return str(Path(fp).expanduser()), fam
+    for fp, fam in FONT_CANDIDATES:
+        if Path(fp).is_file():
+            return fp, fam
+    if shutil.which("fc-match"):
+        r = subprocess.run(["fc-match", "-f", "%{file}|%{family}", "sans:lang=zh-cn"], capture_output=True, text=True)
+        fp, _, fam = r.stdout.partition("|")
+        if fp and Path(fp).is_file() and fam:
+            return fp, fam.split(",")[0]
+    return None, None
+
+
+def _tokens(text):
+    """Break units: an English word stays whole, Chinese breaks between characters, punctuation sticks left."""
+    toks = []
+    for m in re.finditer(r"[A-Za-z0-9][A-Za-z0-9'%.,:+\-/$]*|\s+|.", text):
+        t = m.group()
+        if toks and t in "，。！？、；：”’）》,.!?;:)" and not t.isspace():
+            toks[-1] += t
+        else:
+            toks.append(t)
+    return toks
+
+
+def _width(t):
+    return sum(0.3 if c.isspace() else 0.58 if ord(c) < 0x2E80 else 1.0 for c in t)
+
+
+def wrap_caption(text, W, H, fontsize):
+    """libass wraps only at spaces, so a long Chinese line runs off the frame. Break it into balanced lines."""
+    glyph = fontsize * H / 288           # SRT is laid out on a 288-high canvas, scaled to the video height
+    room = (W - 2 * W * 10 / 384) / glyph * 0.92
+    if _width(text) <= room:
+        return text
+    # phrases end at punctuation; pack whole phrases per line, split a phrase only when it alone is too wide
+    phrases, cur = [], []
+    for t in _tokens(text):
+        cur.append(t)
+        if t.rstrip()[-1:] in "，。！？、；：,.!?;:":
+            phrases.append(cur); cur = []
+    if cur:
+        phrases.append(cur)
+    lines, line = [], []
+    for ph in phrases:
+        if line and _width("".join(line + ph)) > room:
+            lines.append(line); line = []
+        if _width("".join(ph)) > room:
+            n = math.ceil(_width("".join(line + ph)) / room)
+            target = _width("".join(line + ph)) / n
+            for t in ph:
+                if line and (_width("".join(line + [t])) > room or _width("".join(line)) >= target):
+                    lines.append(line); line = []
+                line.append(t)
+        else:
+            line += ph
+    if line:
+        lines.append(line)
+    lines = ["".join(l).strip() for l in lines]
+    return "\n".join(l for l in lines if l)
 
 
 # ---------- plan & render ----------
@@ -96,6 +185,9 @@ def check_plan(root, plan, base):
     if plan.get("voice"):
         vdir = (base / plan["voice"]).resolve()
         man = vdir / "manifest.json"
+        trial = vdir.with_name(vdir.name + "-试配") / "manifest.json"
+        if not man.is_file() and trial.is_file():
+            vdir, man = trial.parent, trial  # 还没正式配音：先用试配（静音占位）出试片
         if not man.is_file():
             errs.append(f"找不到配音 manifest: {man}")
         else:
@@ -183,11 +275,16 @@ def cmd_render(a):
     if dst.exists() and not a.overwrite:
         raise Stop(f"{dst} 已存在，换个名字或加 --overwrite")
     dst.parent.mkdir(parents=True, exist_ok=True)
+    pid = plan.get("title") or Path(a.plan).stem
+    # marker: if anything below breaks, `next` tells the user this output was never booked
+    pending = data_dir(root) / "render-pending.json"
+    save(pending, {"video": str(dst), "plan": pid, "plan_file": str(Path(a.plan).resolve()), "at": now()})
     vf = (f"scale={W}:{H}:force_original_aspect_ratio=increase,crop={W}:{H},fps={FPS},"
           f"setsar=1,format=yuv420p")
     with tempfile.TemporaryDirectory() as td:
         td = Path(td)
         parts, cues, audios, gaps, t = [], [], [], [], 0.0
+        font_warning, family = None, None
         for i, ln in enumerate(plan["lines"]):
             if voice:
                 vl = voice["lines"][i]
@@ -260,11 +357,24 @@ def cmd_render(a):
         vfin = []
         if plan.get("captions", True) and any(c[2] for c in cues):
             srt = td / "captions.srt"
-            srt.write_text("".join(f"{n}\n{srt_time(s)} --> {srt_time(e)}\n{txt}\n\n"
-                                   for n, (s, e, txt) in enumerate(cues, 1) if txt), encoding="utf-8")
             style = plan.get("caption_style", "Fontsize=13,Outline=2,Shadow=0,MarginV=70,Bold=1")
-            esc = str(srt).replace("\\", "/").replace(":", "\\:").replace("'", "\\'")
-            vfin = ["-vf", f"subtitles='{esc}':force_style='{style}'"]
+            fs = float((re.search(r"Fontsize=([0-9.]+)", style) or [0, 16])[1])
+            srt.write_text("".join(f"{n}\n{srt_time(s)} --> {srt_time(e)}\n{wrap_caption(txt, W, H, fs)}\n\n"
+                                   for n, (s, e, txt) in enumerate(cues, 1) if txt), encoding="utf-8")
+            def esc(x):
+                return str(x).replace("\\", "/").replace(":", "\\:").replace("'", "\\'")
+            fontfile, family = caption_font(plan)
+            extra_font = ""
+            if fontfile:
+                fdir = td / "fonts"
+                fdir.mkdir()
+                shutil.copyfile(fontfile, fdir / ("caption" + Path(fontfile).suffix))
+                extra_font = f":fontsdir='{esc(fdir)}'"
+                if "Fontname=" not in style:
+                    style = f"Fontname={family}," + style
+            elif any(ord(c) > 0x2E80 for c in "".join(c[2] for c in cues)):
+                font_warning = "没找到中文字体，字幕可能显示成方块。在 plan 里写 caption_font 和 caption_fontfile 指定一个"
+            vfin = ["-vf", f"subtitles='{esc(srt)}':force_style='{style}'{extra_font}"]
         cmd = ["ffmpeg", "-nostdin", "-v", "error", "-y", "-i", str(video)] + inputs + filt
         if not filt:
             cmd += ["-map", "0:v"]
@@ -273,22 +383,19 @@ def cmd_render(a):
                        str(dst)]
         subprocess.run(cmd, check=True, timeout=1800)
     final = duration(dst)
-    vdur = float(subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries",
-                                 "stream=duration", "-of", "csv=p=0", str(dst)],
-                                capture_output=True, text=True).stdout.strip() or final)
+    vdur = cm.stream_duration(dst) or final
     if abs(final - t) > 0.5 or abs(vdur - t) > 0.5:
         raise Stop(f"成片时长 {final:.2f}s 与计划 {t:.2f}s 不符，请检查")
     shoot_list = None
     if gaps:
         shoot_list = dst.with_name(dst.stem + "-补拍清单.md")
         shoot_list.write_text(f"# 补拍清单：{plan.get('title') or Path(a.plan).stem}\n\n| 句子 | 台词 | 缺什么画面 |\n|---|---|---|\n"
-                              + "".join(f"| {g['line']} | {g['text']} | {g['missing']} |\n" for g in gaps),
+                              + "".join(f"| 第 {g['line'] + 1} 句 | {g['text']} | {g['missing']} |\n" for g in gaps),
                               encoding="utf-8")
     final_cut = not a.no_ledger and not gaps  # 有缺镜头的只是样片，不记账、不算成片
     if final_cut:
         with Lock(root):
             led = load(data_dir(root) / "ledger.json", {"schema": SCHEMA, "uses": []})
-            pid = plan.get("title") or Path(a.plan).stem
             done = {(u["shot"], u.get("plan")) for u in led["uses"]}
             for ln in plan["lines"]:
                 for sid in (shot_ref(r)[0] for r in ln.get("shots", [])):
@@ -302,14 +409,18 @@ def cmd_render(a):
         finals = led.setdefault("finals", [])         # only real cuts count as 成片
         if str(dst.resolve()) not in outs:
             outs.append(str(dst.resolve()))
-        if final_cut and str(dst.resolve()) not in finals:
-            finals.append(str(dst.resolve()))
+        # one plan in several sizes (9:16 + 3:4) is one video, so each entry remembers its plan
+        if final_cut and str(dst.resolve()) not in [x if isinstance(x, str) else x.get("video") for x in finals]:
+            finals.append({"video": str(dst.resolve()), "plan": pid, "size": f"{W}x{H}"})
         save(data_dir(root) / "ledger.json", led)
+    pending.unlink(missing_ok=True)
     out({"ok": True, "video": str(dst), "seconds": round(final, 2), "size": f"{W}x{H}@{FPS}",
          "shots_used": sum(len(l.get("shots") or []) for l in plan["lines"] if not missing_of(l)),
          "ai_shots": sum(1 for l in plan["lines"] if not missing_of(l) for r in l.get("shots") or []
                          if (idx["shots"][shot_ref(r)[0]]["tags"] or {}).get("ai_generated")),
          "missing_lines": len(gaps), "shoot_list": str(shoot_list) if shoot_list else None,
+         "font": family if plan.get("captions", True) and cues else None,
+         "warnings": [w for w in [font_warning] if w],
          "ledger": "已记账" if final_cut else ("未记账（有缺镜头，这是样片）" if gaps else "未记账（--no-ledger 试片）")})
 
 
@@ -323,6 +434,10 @@ def cmd_doctor(a):
         "seedance": "已配置" if os.environ.get("ARK_API_KEY") or (CONF_DIR / "seedance.key").is_file()
         else "没有（生成 AI 镜头时会问你；也可用 MCP 或手动导入）"}
     out(checks)
+
+
+def _ident(x):
+    return x
 
 
 def _step(stage, say, do=None, ask=None, why=None, **extra):
@@ -345,7 +460,68 @@ def _files_under(root, pattern):
 
 
 def cmd_next(a):
-    """制片：看一眼现在的情况，用大白话说下一步该做什么。一次只给一步。"""
+    """制片：看一眼现在的情况，用大白话说下一步该做什么。一次只给一步；要先告诉用户的事放在 warnings。"""
+    step = _next_step(a)
+    warns = _warnings(a)
+    step["warnings"] = warns
+    if warns:
+        step["say_first"] = "开始下一步之前，先跟你说 " + str(len(warns)) + " 件事：" + "；".join(w["say"] for w in warns)
+    out(step)
+
+
+def _finals_count(led):
+    """成片按脚本算：同一份 plan 出 9:16 和 3:4 两个尺寸，还是一条成片。"""
+    plans = {(x.get("plan") or x.get("video")) if isinstance(x, dict) else x for x in led.get("finals", [])}
+    return len(plans), len(led.get("finals", []))
+
+
+VOICE_STATUS = CONF_DIR / "voice-status.json"   # voice.py writes the ElevenLabs balance here after each paid run
+LOW_VOICE_CHARS = 2000
+
+
+def _warnings(a):
+    """Things the user should hear about before the next step, whatever that step is."""
+    w = []
+    try:
+        root = library_root(a.library)
+    except Stop:
+        return w
+    d = data_dir(root)
+    pend = load(d / "render-pending.json", None)
+    if pend:
+        w.append({"kind": "render_not_booked",
+                  "say": f"上次出片（{Path(pend['video']).name}）中途出错，没有登记：补拍清单、素材使用记录都没写",
+                  "do": f"重跑 act.py render \"{pend.get('plan_file', '')}\" --out \"{pend['video']}\" --overwrite"})
+    led = load(d / "ledger.json", {"uses": []})
+    booked = {u.get("plan") for u in led.get("uses", [])}
+    idx = None
+    for pf in _files_under(root, "plan*.json"):
+        plan = load(pf, {})
+        pid = plan.get("title") or pf.stem
+        if pid in booked:
+            continue
+        lines = plan.get("lines", []) if isinstance(plan.get("lines"), list) else []
+        gaps = [ln.get("missing") for ln in lines if isinstance(ln.get("missing"), str) and ln["missing"].strip()]
+        if gaps:
+            w.append({"kind": "missing_shots", "plan": pf.name,
+                      "say": f"{pf.name} 有 {len(gaps)} 句缺镜头（{'；'.join(gaps[:3])}），出片会先放字卡，并生成补拍清单",
+                      "do": "场景、氛围类交给 AI 摄影师补；产品特写只能补拍"})
+        idx = idx or index_of(root)
+        ids = [shot_ref(r)[0] for ln in lines for r in (ln.get("shots") or [])]
+        tags = [(idx["shots"].get(i) or {}).get("tags") or {} for i in ids]
+        if any(t.get("ai_generated") for t in tags) and any(not t.get("ai_generated") for t in tags):
+            w.append({"kind": "ai_color", "plan": pf.name,
+                      "say": f"{pf.name} 里 AI 镜头和实拍混用：AI 画面里如果出现产品，颜色、外形要和实拍一致",
+                      "do": "出片后看一遍 AI 镜头；产品对不上就换镜头，或在 AI 镜头里不出现产品"})
+    vs = load(VOICE_STATUS, None)
+    if vs and isinstance(vs.get("left"), (int, float)) and vs["left"] < LOW_VOICE_CHARS:
+        w.append({"kind": "voice_balance", "say": f"ElevenLabs 配音余额只剩 {int(vs['left'])} 字符（{vs.get('at', '')[:10]} 查的）",
+                  "do": "充值，或这次先用 --provider system 免费系统声音"})
+    return w
+
+
+def _next_step(a):
+    out = _ident  # noqa: F841  every branch below returns its step instead of printing it
     keys = {"elevenlabs": bool(os.environ.get("ELEVENLABS_API_KEY") or (CONF_DIR / "elevenlabs.key").is_file()),
             "seedance": bool(os.environ.get("ARK_API_KEY") or (CONF_DIR / "seedance.key").is_file())}
     if not (shutil.which("ffmpeg") and shutil.which("ffprobe")):
@@ -380,9 +556,10 @@ def cmd_next(a):
     scripts = [f for f in _files_under(root, "*.txt") if f.parent.name == "脚本"]
     if not scripts:
         return out(_step("script", f"素材都理好了（{len(tagged)} 个镜头，{len(usable)} 个能直接用）。下一步写脚本。",
-                         ask="这条视频发哪个平台？想突出哪个卖点？有想参考的爆款视频链接吗？（没有也行）",
+                         ask="这条视频想突出哪个卖点？",
+                         then_ask=["有想参考的爆款视频链接吗？（没有也行）", "发哪个平台？（不确定就先按抖音/TikTok 竖屏做）"],
                          skill="script-write"))
-    voiced = {f.parent.name for f in _files_under(root, "manifest.json")}
+    voiced = {f.parent.name.removesuffix("-试配") for f in _files_under(root, "manifest.json")}
     todo_voice = [f for f in scripts if f.stem not in voiced]
     plans = list(_files_under(root, "plan*.json"))
     if not (set(f.stem for f in scripts) & voiced) and not plans:  # 一版都还没配音，才停在配音这步
@@ -407,7 +584,9 @@ def cmd_next(a):
                          ask="发哪个平台？（抖音/TikTok 竖屏 9:16，小红书 3:4，B 站/YouTube 横屏 16:9）",
                          do=f"act.py check \"{todo[0]}\" → act.py render ... --no-ledger 试片",
                          skill="auto-edit", **extra))
-    return out(_step("done", f"这一轮都做完了：{len(led.get('finals', []))} 条成片。想做下一条，就写新脚本；拍了新素材，丢进素材库再叫我。",
+    n_final, n_files = _finals_count(led)
+    sizes = f"（{n_files} 个尺寸文件）" if n_files > n_final else ""
+    return out(_step("done", f"这一轮都做完了：{n_final} 条成片{sizes}。想做下一条，就写新脚本；拍了新素材，丢进素材库再叫我。",
                      ask="接下来想做什么？", fresh=sum(1 for s in tagged if uses_of(root).get(s["id"], 0) == 0)))
 
 
@@ -423,7 +602,7 @@ def main(argv=None):
             try:
                 res = cm.run(argv)
             except Stop as e:
-                out({"ok": False, "stop": str(e)}); sys.exit(2)
+                out(cm.stop_report(e)); sys.exit(2)
             pm = Path(res["data"]) / "products.md"
             if pm.read_text(encoding="utf-8") == cm.PRODUCTS_TEMPLATE:
                 pm.write_text(PRODUCTS_TEMPLATE, encoding="utf-8")
@@ -443,10 +622,10 @@ def main(argv=None):
     try:
         globals()["cmd_" + a.cmd](a)
     except Stop as e:
-        out({"ok": False, "stop": str(e)})
+        out(cm.stop_report(e))
         sys.exit(2)
     except subprocess.CalledProcessError as e:
-        out({"ok": False, "stop": f"FFmpeg 出错: {e}"})
+        out(cm.ffmpeg_failed(e))
         sys.exit(3)
 
 
