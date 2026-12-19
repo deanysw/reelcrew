@@ -1,0 +1,24 @@
+name: Release
+# Every merge to main: if the newest version in CHANGELOG.md has no GitHub Release yet,
+# tag it and publish the release with that version's notes. Bump the version + add a CHANGELOG section in the PR.
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Publish the newest CHANGELOG version
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NAME: ReelCrew
+        run: |
+          v=$(grep -m1 -oE '^## [0-9]+\.[0-9]+\.[0-9]+' CHANGELOG.md | cut -c4-)
+          if [ -z "$v" ]; then echo "CHANGELOG.md has no version heading"; exit 0; fi
+          if gh release view "v$v" >/dev/null 2>&1; then echo "v$v is already released"; exit 0; fi
+          awk -v v="$v" 'index($0, "## " v) == 1 {f=1; next} /^## [0-9]/ {f=0} f' CHANGELOG.md > notes.md
+          gh release create "v$v" --target "$GITHUB_SHA" --title "$NAME $v" --notes-file notes.md

@@ -104,4 +104,7 @@ PY4
 $A next | python3 -c "import json,sys;d=json.load(sys.stdin);assert d['stage']=='edit' and not d.get('ask'),d"
 $A render "$T/lib/plan-trial.json" --out "$T/work/trial.mp4" --no-ledger >/dev/null
 $A next | python3 -c "import json,sys;d=json.load(sys.stdin);assert d['stage']=='final',d"
+# the newest CHANGELOG section is the version act.py reports (it becomes the GitHub Release)
+v=$(grep -m1 -oE '^## [0-9]+\.[0-9]+\.[0-9]+' "$here/CHANGELOG.md" | cut -c4-)
+grep -q "^VERSION = \"$v\"" "$here/skills/content-library/scripts/act.py"
 echo "smoke test passed (shots: $(echo $ids | wc -w))"
