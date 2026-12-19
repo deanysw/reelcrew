@@ -75,4 +75,33 @@ PY
 # an interrupted render is reported by next
 echo '{"video":"/x/broken.mp4","plan":"p","plan_file":"/x/p.json"}' > "$T/lib/.clipmind/render-pending.json"
 $A next | grep -q render_not_booked
+# AI agents opened in the library are pointed at next
+grep -q "act.py\" next" "$T/lib/AGENTS.md" && [ -f "$T/lib/CLAUDE.md" ]
+# a shot shorter than its line is flagged (picture would freeze); wrong field types get a plain message
+python3 - "$T" $ids <<'PY3'
+import json,sys
+T,ids=sys.argv[1],sys.argv[2:]
+json.dump({"lines":[{"text":"Long line.","seconds":9,"shots":[ids[0]]}]},open(f"{T}/work/freeze.json","w"))
+json.dump({"lines":[{"text":"x","seconds":1,"shots":"abc"},{"text":"y","seconds":1,"missing":["雪地"]}]},open(f"{T}/work/badtype.json","w"))
+PY3
+$A check "$T/work/freeze.json" | grep -q '"freeze"'
+r=$($A check "$T/work/badtype.json" || true); echo "$r" | grep -q "shots 要写成列表" && echo "$r" | grep -q "missing 要写成一句话"
+! echo "$r" | grep -q '镜头 a 不存在'
+printf "Charges twice as fast.\n" > "$T/work/twice.txt"
+if $W lint "$T/work/twice.txt" >/dev/null; then echo "lint should flag twice"; exit 1; fi
+# after a trial cut, next moves on to the real one and does not ask the platform again when the plan says it
+rm -f "$T/lib/.clipmind/render-pending.json"
+python3 - "$T" $ids <<'PY4'
+import json,sys
+T,ids=sys.argv[1],sys.argv[2:]
+import os
+open(f"{T}/lib/.clipmind/products.md","a").write("\n## 演示产品\n- 外观：测试\n")
+os.makedirs(f"{T}/lib/脚本/trial", exist_ok=True); open(f"{T}/lib/脚本/trial.txt","w").write("Hi.\n")
+json.dump({"dry_run":True,"lines":[]},open(f"{T}/lib/脚本/trial/manifest.json","w"))
+json.dump({"title":"trial-test","format":"3:4","lines":[{"text":"Hi.","seconds":1.5,"shots":[ids[0]]}]},
+          open(f"{T}/lib/plan-trial.json","w"))
+PY4
+$A next | python3 -c "import json,sys;d=json.load(sys.stdin);assert d['stage']=='edit' and not d.get('ask'),d"
+$A render "$T/lib/plan-trial.json" --out "$T/work/trial.mp4" --no-ledger >/dev/null
+$A next | python3 -c "import json,sys;d=json.load(sys.stdin);assert d['stage']=='final',d"
 echo "smoke test passed (shots: $(echo $ids | wc -w))"

@@ -19,7 +19,7 @@ description: 配音师。把一行一句的脚本逐句生成配音和时长清�
 ## ElevenLabs 第一次使用
 - `python3 voice.py set-key`：在终端里粘贴 API Key（不显示、只存本机、权限 600）。也可以用环境变量 `ELEVENLABS_API_KEY`。
 - **绝不要把 Key 发在聊天里或写进文件**。用户在聊天里贴了 Key，提醒对方去后台作废重建。
-- `python3 voice.py voices` 列出声音；`python3 voice.py balance` 查剩余额度。
+- `python3 voice.py voices` 列出声音；`python3 voice.py balance` 查剩余额度和重置日期（返回里的 say 可直接转述）。每次查询和每次正式配音后，余额都会存到 `~/.config/reelcrew/voice-status.json`，制片（act.py next）发现少于 2000 字符会提醒。
 
 ## 步骤
 1. 脚本 `.txt` 一行一句，`#` 开头的行跳过。一句别太长（一般 ≤ 20 个英文词或 30 个汉字）。
