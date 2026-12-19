@@ -15,7 +15,8 @@ description: 素材管理。把任意文件夹设为视频素材库，体检环�
 3. `python3 act.py doctor`：`ok: true` 就可以开工。
 
 ## 常用命令
-- `act.py doctor`：环境、产品、镜头数、是否有人正在写。
+- `act.py doctor`：环境、产品、镜头数、密钥、是否有人正在写。
+- `act.py next`：看现在到哪一步、下一步做什么（制片 producer 用它带新手）。
 - `act.py find "关键词" [--product 名] [--usage hook|pain|demo|proof|scene|cta]`：找可用镜头，默认只返回「可直接使用」且没用满的。
 - `act.py show <镜头id>`：镜头详情、原片位置、预览图。
 - `act.py usage`：多少镜头还没用过、多少已用满。

@@ -682,6 +682,88 @@ def cmd_usage(a):
          "top": sorted(({"id": k, "uses": v} for k, v in used.items()), key=lambda x: -x["uses"])[:10]})
 
 
+def _step(stage, say, do=None, ask=None, why=None, **extra):
+    d = {"stage": stage, "say": say}
+    if ask:
+        d["ask"] = ask
+    if do:
+        d["do"] = do
+    if why:
+        d["why"] = why
+    d.update(extra)
+    return d
+
+
+def _files_under(root, pattern):
+    for f in sorted(root.rglob(pattern)):
+        rel = f.relative_to(root)
+        if not any(x.startswith(".") for x in rel.parts):
+            yield f
+
+
+def cmd_next(a):
+    """制片：看一眼现在的情况，用大白话说下一步该做什么。一次只给一步。"""
+    keys = {"elevenlabs": bool(os.environ.get("ELEVENLABS_API_KEY") or (CONF_DIR / "elevenlabs.key").is_file()),
+            "seedance": bool(os.environ.get("ARK_API_KEY") or (CONF_DIR / "seedance.key").is_file())}
+    if not (shutil.which("ffmpeg") and shutil.which("ffprobe")):
+        return out(_step("setup", "先装一下视频处理工具 FFmpeg，我来装，大概一两分钟。",
+                         do="act.py setup", why="切镜头、剪片都要用它"))
+    try:
+        root = library_root(a.library)
+    except Stop as e:
+        return out(_step("init", "我们先定一个放素材的文件夹，以后拍的视频都丢进去就行。",
+                         ask="你的视频素材放在哪个文件夹？（本机、移动硬盘、NAS 都可以；还没有就新建一个空文件夹）",
+                         do="act.py init \"<文件夹>\"", detail=str(e)))
+    d = data_dir(root)
+    if products_of(root) in ([], ["示例产品"]):
+        return out(_step("products", "素材库建好了。现在告诉我你卖的是什么，场记才能认出画面里的产品。",
+                         ask="你的产品叫什么？长什么样（颜色、形状、有什么明显特征）？主要卖点是哪几个？",
+                         do=f"把回答写进 {d / 'products.md'}（替换「示例产品」那一段）"))
+    idx = index_of(root)
+    videos = list(walk_videos(root))
+    if not videos and not idx["shots"]:
+        return out(_step("footage", f"素材库还是空的。把拍好的视频（手机原片就行）放进 {root} 里，告诉我一声。",
+                         ask="视频放进去了吗？"))
+    new = [rel for p, rel in videos if rel not in idx["sources"]]
+    if new:
+        return out(_step("split", f"有 {len(new)} 条新视频还没拆成镜头，我让剪辑助理处理。",
+                         do="act.py split --all-new", skill="shot-split", new=new[:10]))
+    untagged = [s for s in idx["shots"].values() if s["status"] == "待打标"]
+    if untagged:
+        return out(_step("tag", f"有 {len(untagged)} 个镜头还没记录，我让场记一个个看完写好。",
+                         do="act.py pending → 看预览图写标签 → act.py tag", skill="shot-tag"))
+    tagged = [s for s in idx["shots"].values() if s["status"] == "已打标"]
+    usable = [s for s in tagged if (s.get("tags") or {}).get("risk_status") == "可直接使用"]
+    scripts = [f for f in _files_under(root, "*.txt") if f.parent.name == "脚本"]
+    if not scripts:
+        return out(_step("script", f"素材都理好了（{len(tagged)} 个镜头，{len(usable)} 个能直接用）。下一步写脚本。",
+                         ask="这条视频发哪个平台？想突出哪个卖点？有想参考的爆款视频链接吗？（没有也行）",
+                         skill="script-write"))
+    voiced = {f.parent.name for f in _files_under(root, "manifest.json")}
+    todo_voice = [f for f in scripts if f.stem not in voiced]
+    plans = list(_files_under(root, "plan*.json"))
+    if todo_voice and not plans:
+        pick = todo_voice[-1]
+        tip = "用 ElevenLabs 配（你已经配好 Key）" if keys["elevenlabs"] else \
+            "还没有配音 Key：可以先用免费的系统声音试听，满意再换 ElevenLabs"
+        return out(_step("voice", f"脚本写好了（{len(scripts)} 版）。挑一版来配音，{tip}。",
+                         ask="用哪一版脚本？" if len(todo_voice) > 1 else None,
+                         do=f"voice.py make \"{pick}\" --dry-run 先试，再正式配",
+                         skill="voiceover", scripts=[f.name for f in todo_voice]))
+    if not plans:
+        return out(_step("match", "配音好了，我让分镜师给每句台词挑镜头。", skill="script-match"))
+    led = load(d / "ledger.json", {"uses": []})
+    done_plans = {u.get("plan") for u in led.get("uses", [])}
+    todo = [p for p in plans if (load(p, {}).get("title") or p.stem) not in done_plans]
+    if todo:
+        return out(_step("edit", "镜头配好了，可以出片了。先出一版试片给你看。",
+                         ask="发哪个平台？（抖音/TikTok 竖屏 9:16，小红书 3:4，B 站/YouTube 横屏 16:9）",
+                         do=f"act.py check \"{todo[0]}\" → act.py render ... --no-ledger 试片",
+                         skill="auto-edit", note="分镜里有缺镜头的句子：场景类交给 ai-shot，产品特写只能补拍"))
+    return out(_step("done", f"这一轮都做完了：{len(led.get('renders', []))} 条成片。想做下一条，就写新脚本；拍了新素材，丢进素材库再叫我。",
+                     ask="接下来想做什么？", fresh=sum(1 for s in tagged if uses_of(root).get(s["id"], 0) == 0)))
+
+
 def _library_first(argv):
     """Allow --library anywhere on the command line (argparse wants it before the subcommand)."""
     argv = list(argv)
@@ -700,6 +782,7 @@ def main(argv=None):
     sub = p.add_subparsers(dest="cmd", required=True)
     s = sub.add_parser("init"); s.add_argument("library_path", nargs="?")
     sub.add_parser("doctor")
+    sub.add_parser("next", help="制片：看现在的情况，说下一步")
     sub.add_parser("setup")
     s = sub.add_parser("scan"); s.add_argument("--limit", type=int, default=50)
     s = sub.add_parser("split"); s.add_argument("paths", nargs="*"); s.add_argument("--all-new", action="store_true")
