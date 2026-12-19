@@ -7,7 +7,7 @@ description: 编导。根据产品信息和参考爆款，写出能直接配音�
 脚本：`<skills 文件夹>/script-write/scripts/script_tool.py`（素材库先按 content-library 初始化）。
 
 ## 开写之前
-1. 读 `<素材库>/.reelcrew/products.md`：产品长什么样、卖点、参数、价格。**台词里的事实只能来自这里**，没写的参数、价格、认证一律不写。
+1. 读 `<素材库>/.clipmind/products.md`：产品长什么样、卖点、参数、价格。**台词里的事实只能来自这里**，没写的参数、价格、认证一律不写。
 2. 运行 `python3 script_tool.py stock`，看素材库现在能拍出什么：每个产品各用途（hook/pain/demo/proof/scene/cta）还剩多少可用镜头、常见场景和动作。`thin` 里的用途镜头很少，写进台词前想好怎么拍。
 3. 用户给了参考视频或文案：先拆出它的**成交逻辑**（为什么有人买）和**表达方式**（开头怎么抓人、节奏、语气），只借这两样，不照抄句子。
 
@@ -25,5 +25,5 @@ description: 编导。根据产品信息和参考爆款，写出能直接配音�
 3. 给用户看三个版本，说清每个版本的角度和适合谁看。用户选定的那版交给配音师（voiceover）和分镜师（script-match）。
 
 ## 可选配置
-`<素材库>/.reelcrew/script-rules.json` 可以改违禁词和句长：
+`<素材库>/.clipmind/script-rules.json` 可以改违禁词和句长：
 `{"banned": ["best", "最好"], "max_en_words": 20, "max_cjk_chars": 30}`

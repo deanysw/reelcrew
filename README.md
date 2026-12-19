@@ -44,7 +44,7 @@ cd reelcrew && ./install.sh     # 装到 ~/.codex/skills 和/或 ~/.claude/skill
 
 熟悉以后也可以直接点名岗位：
 
-1. 「用 content-library 把 `~/Videos/素材` 设成素材库」→ 然后在 `.reelcrew/products.md` 写清你的产品长什么样
+1. 「用 content-library 把 `~/Videos/素材` 设成素材库」→ 然后在 `.clipmind/products.md` 写清你的产品长什么样
 2. 「用 shot-split 把新素材拆条」
 3. 「用 shot-tag 把待打标镜头都打完」
 4. 「用 script-write 给我的产品写三版 TikTok 脚本」
@@ -69,7 +69,8 @@ cd reelcrew && ./install.sh     # 装到 ~/.codex/skills 和/或 ~/.claude/skill
 
 ## 设计原则
 
-- **原片只读**：不改、不搬、不复制原视频。所有数据在素材文件夹下的 `.reelcrew/`。
+- **素材库单独开源**：底层是 [ClipMind](https://github.com/deanysw/clipmind)，`./install.sh` 会一起装好。只想管素材的人可以单独用 ClipMind。
+- **原片只读**：不改、不搬、不复制原视频。所有数据在素材文件夹下的 `.clipmind/`（老的 `.reelcrew/` 照常能用）。
 - **团队共享**：大家指向同一个文件夹（如 NAS），就共用同一份标签和用量；写入有锁，不会互相覆盖。
 - **缺镜头，AI 来补**：只补场景和氛围，不碰产品细节；AI 镜头单独标记，用了几个一目了然。
 - **配音不绑定服务**：推荐 ElevenLabs；用别的工具或真人录音，导入就能接上后面的流程。
@@ -81,7 +82,7 @@ cd reelcrew && ./install.sh     # 装到 ~/.codex/skills 和/或 ~/.claude/skill
 ## 数据文件
 
 ```
-<素材文件夹>/.reelcrew/
+<素材文件夹>/.clipmind/
   products.md   产品识别卡（你来写）
   config.json   max_uses / 拆条上限
   index.json    镜头和标签

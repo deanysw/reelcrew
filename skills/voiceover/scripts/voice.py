@@ -10,13 +10,20 @@ Each non-empty line of the script becomes line-NN.mp3 plus manifest.json, so
 the editor knows exactly how long every sentence is. Lines already made with
 the same text, voice and model are never paid for twice.
 """
-import argparse, getpass, hashlib, json, os, shutil, subprocess, sys, tempfile, urllib.error, urllib.request
+import argparse, datetime, getpass, hashlib, json, os, shutil, subprocess, sys, tempfile, urllib.error, urllib.request
 from pathlib import Path
 
 sys.dont_write_bytecode = True
 API = "https://api.elevenlabs.io/v1"
 CONF_DIR = Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config")) / "reelcrew"
+# FFmpeg that ClipMind's `setup` downloaded when there was no package manager
+_CM_BIN = Path(os.environ.get("XDG_DATA_HOME", Path.home() / ".local" / "share")) / "clipmind" / "bin"
+if _CM_BIN.is_dir():
+    os.environ["PATH"] = str(_CM_BIN) + os.pathsep + os.environ.get("PATH", "")
 KEY_FILE = CONF_DIR / "elevenlabs.key"
+STATUS_FILE = CONF_DIR / "voice-status.json"   # last known ElevenLabs balance; ReelCrew's `next` warns when low
+# Paid audio is kept per machine, not per script folder: moving a script or switching libraries never pays twice
+CACHE_DIR = Path(os.environ.get("XDG_CACHE_HOME", Path.home() / ".cache")) / "reelcrew" / "voice"
 DEFAULT_MODEL = "eleven_multilingual_v2"
 
 
@@ -24,8 +31,12 @@ def out(obj):
     print(json.dumps(obj, ensure_ascii=False, indent=2))
 
 
-def stop(msg, code=2):
-    out({"ok": False, "stop": msg})
+def stop(msg, code=2, fix=None, ask=None):
+    """Errors in three plain parts: what happened, how to fix it, what to ask the user (if anything)."""
+    rep = {"ok": False, "stop": msg, "explain": msg, "fix": fix or "按上面的说明处理后，重新运行同一条命令"}
+    if ask:
+        rep["ask_user"] = ask
+    out(rep)
     sys.exit(code)
 
 
@@ -66,7 +77,7 @@ def api_key():
     return k or ask_key()
 
 
-def request(path, body=None, accept="application/json"):
+def request(path, body=None, accept="application/json", quiet=False):
     data = json.dumps(body).encode() if body is not None else None
     req = urllib.request.Request(API + path, data=data, method="POST" if data else "GET",
                                  headers={"xi-api-key": api_key(), "Content-Type": "application/json",
@@ -74,11 +85,19 @@ def request(path, body=None, accept="application/json"):
     try:
         with urllib.request.urlopen(req, timeout=120) as r:
             return r.read()
-    except urllib.error.HTTPError as e:
+    except (urllib.error.HTTPError, urllib.error.URLError, TimeoutError) as e:
+        if quiet:
+            raise RuntimeError(str(e))
+        if not isinstance(e, urllib.error.HTTPError):
+            stop(f"网络超时或断开（{e}）。", 4,
+                 fix="不会自动重试，以免重复扣费；网络好了再运行同一条命令，已做好的句子会直接复用")
         detail = e.read()[:300].decode("utf-8", "replace")
-        stop(f"ElevenLabs 返回 {e.code}: {detail}", 3)
-    except (urllib.error.URLError, TimeoutError) as e:
-        stop(f"网络超时或断开（{e}）。不会自动重试，以免重复扣费；稍后再运行同一命令即可续做。", 4)
+        fix = {401: "Key 不对或过期了：运行 voice.py set-key 重新粘贴一个",
+               402: "余额不够了：去 ElevenLabs 充值，或这次先用 --provider system",
+               429: "请求太快或额度用完：等几分钟再跑同一条命令，已做好的句子不会重复扣费"}.get(e.code)
+        stop(f"ElevenLabs 返回 {e.code}: {detail}", 3, fix=fix,
+             ask="要不要先用免费系统声音试？" if e.code in (402, 429) else None)
+
 
 
 def cmd_set_key(a):
@@ -95,10 +114,21 @@ def cmd_voices(a):
           "labels": v.get("labels", {})} for v in data.get("voices", [])])
 
 
+def balance(quiet=False):
+    d = json.loads(request("/user/subscription", quiet=quiet))
+    b = {"used": d.get("character_count"), "limit": d.get("character_limit"),
+         "left": (d.get("character_limit") or 0) - (d.get("character_count") or 0)}
+    try:
+        CONF_DIR.mkdir(parents=True, exist_ok=True)
+        STATUS_FILE.write_text(json.dumps(dict(b, at=datetime.datetime.now().astimezone().isoformat(timespec="seconds"))),
+                               encoding="utf-8")
+    except OSError:
+        pass
+    return b
+
+
 def cmd_balance(a):
-    d = json.loads(request("/user/subscription"))
-    out({"used": d.get("character_count"), "limit": d.get("character_limit"),
-         "left": (d.get("character_limit") or 0) - (d.get("character_count") or 0)})
+    out(balance())
 
 
 def script_lines(path):
@@ -161,6 +191,13 @@ def cmd_make(a):
     if not lines:
         stop("脚本是空的。一行一句，# 开头的行会被跳过")
     dst = Path(a.out or Path(a.script).with_suffix("")).expanduser().resolve()
+    if a.dry_run:
+        # a test run never lands on top of real (paid) audio: it gets its own folder
+        real = dst / "manifest.json"
+        if not a.out or (real.is_file() and not json.loads(real.read_text(encoding="utf-8")).get("dry_run")):
+            dst = dst.with_name(dst.name + "-试配")
+    elif (dst / "manifest.json").is_file() and json.loads((dst / "manifest.json").read_text(encoding="utf-8")).get("dry_run"):
+        pass  # real run over an old test folder: fine, the silent lines simply get replaced
     dst.mkdir(parents=True, exist_ok=True)
     man_path = dst / "manifest.json"
     old = json.loads(man_path.read_text(encoding="utf-8")) if man_path.is_file() else {"lines": []}
@@ -186,11 +223,20 @@ def cmd_make(a):
         elif a.provider == "system":
             system_tts(dst / name, text, a.voice)
             made += 1
+        elif (CACHE_DIR / f"{fp}.mp3").is_file():
+            shutil.copyfile(CACHE_DIR / f"{fp}.mp3", dst / name)
+            done[fp] = {"file": name}
+            reused += 1
         else:
             body = {"text": text, "model_id": model,
                     "voice_settings": {"stability": a.stability, "similarity_boost": 0.8, "style": 0.0}}
             audio = request(f"/text-to-speech/{a.voice}?output_format=mp3_44100_128", body, "audio/mpeg")
             (dst / name).write_bytes(audio)
+            try:
+                CACHE_DIR.mkdir(parents=True, exist_ok=True)
+                (CACHE_DIR / f"{fp}.mp3").write_bytes(audio)
+            except OSError:
+                pass
             made += 1
         rows.append({"n": i, "text": text, "file": name, "fp": fp, "chars": len(text)})
         man_path.write_text(json.dumps({"provider": a.provider, "voice": a.voice, "model": model, "dry_run": a.dry_run,
@@ -199,7 +245,15 @@ def cmd_make(a):
     out({"ok": True, "folder": str(dst), "lines": len(rows), "new": made, "reused": reused,
          "chars_billed": 0 if (a.dry_run or a.provider != "elevenlabs") else sum(r["chars"] for r in rows) - sum(
              r["chars"] for r in rows if r["fp"] in done),
-         "note": "试跑（静音占位，没有扣费）" if a.dry_run else "完成"})
+         "note": "试跑（静音占位，没有扣费），放在单独的「-试配」文件夹，不会覆盖正式配音" if a.dry_run else "完成",
+         **({"balance_left": _safe_balance()} if made and a.provider == "elevenlabs" and not a.dry_run else {})})
+
+
+def _safe_balance():
+    try:
+        return balance(quiet=True)["left"]
+    except (RuntimeError, ValueError, KeyError):
+        return None  # a missing balance never fails a finished voiceover
 
 
 def main():
