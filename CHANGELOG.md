@@ -1,22 +1,26 @@
 # 更新记录
 
-每次发版：改 `skills/content-library/scripts/act.py` 的 VERSION，在这里最上面加一节。合并到 main 后会自动发布 GitHub Release。
+每次发版：改 `skills/content-library/scripts/act.py` 的 VERSION，在这里最上面加一节。合并到 main 后会自动发布 GitHub Release，这一节就是发布说明。
+
+写法：写给用户看，不是写给程序员看。先说用户能感觉到的变化，用大白话，像跟朋友介绍。不写命令、参数、字段名和测试细节，这些放在各个 SKILL.md 和 README 里。
 
 ## 0.3.1 · 2026-12-20
 
-### 新变化
-- **免费配音换成 Kokoro**：开源（Apache 2.0）神经网络声音，不用密钥、不花钱、离线，英文接近真人，替代原来很机械的系统声音。第一次配音时自动装好（单独的 Python 环境，加约 350 MB 声音模型，下载后校验）。
-- **5 个声音让用户挑**：heart（默认女声）、bella、nicole（轻声）、michael、fenrir（男声），另有中文 xiaoxiao / yunxi（试用）。`voice.py samples` 每个声音生成一段试听，`voices --provider kokoro` 列出介绍，`make --voice <名字>` 选用，`--speed` 调语速，`setup` 提前装好。
-- **默认怎么选**：`make` 不加 `--provider` 时，有 ElevenLabs Key 并指定了它的 voice_id 才用 ElevenLabs，其余都用 Kokoro。Kokoro 装不上时自动退回系统声音，并在 `fallback` 里说明原因；明确写 `--provider kokoro` 时则停下报错。
-- **字幕默认不加**：成片默认没有字幕；用户要字幕时，在分镜 plan 里写 `"captions": true`。缺镜头的字卡说明照常显示。旧计划没写 captions 的，出片会变成无字幕，版本号随之改变，之前的试片确认需要重新确认一次。
-- 制片：配音这一步先让用户试听挑声音；`doctor` 不再把「没有 ElevenLabs Key」说成问题。
+这一版主要是让免费做出来的视频，听起来更像真人。
 
-### 修复
-- 配音改稿时，句子位置挪动不会再拿到别的句子的音频（复用的音频先另存，再写新的 line-NN）。
+### 配音不再像机器人
+以前没有 ElevenLabs 账号，只能用电脑自带的声音，听着很生硬。现在默认换成了开源的 Kokoro 声音：免费，不用注册，不联网也能用，英文听起来已经很接近真人。第一次配音时它会自己装好，大概要下载 350 MB。
 
-### 测试
-- `director_regress.sh` 加字幕默认关闭 / 打开的检查。
-- 新增 `tests/kokoro_regress.sh`（要联网下载模型；`SKIP_KOKORO=1` 跳过）。
+### 声音可以自己挑
+一共 5 个英文声音：温暖的女声 heart（默认）、明亮的 bella、轻声细语的 nicole、沉稳的男声 michael、有力的男声 fenrir。另外还有两个中文声音可以试试。配音前，制片会先让你每个都听一小段，听完再决定用哪个。
+
+有 ElevenLabs 账号的照样可以用。万一 Kokoro 装不上，会先用电脑自带的声音顶上，并告诉你是什么原因。
+
+### 字幕默认不加
+成片默认干干净净，不带字幕。想要字幕，跟制片说一声就能加上。之前已经确认过的试片，需要再看一遍、重新确认，因为画面变了。
+
+### 小修复
+改稿以后句子顺序变了，配音也不会再串到别的句子上。
 
 ## 0.3.0 · 2026-12-20
 
