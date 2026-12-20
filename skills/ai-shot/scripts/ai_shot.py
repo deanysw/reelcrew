@@ -271,6 +271,8 @@ def main():
     try:
         {"brief": cmd_brief, "set-key": cmd_set_key, "generate": cmd_generate, "status": cmd_status,
          "import": cmd_import}[a.cmd](a)
+    except act.LibraryChoice as e:
+        out(act._choice_report(e)); sys.exit(2)
     except act.Stop as e:
         stop(str(e))
 

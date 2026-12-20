@@ -143,6 +143,11 @@ def script_lines(path):
     return [l for l in lines if l and not l.startswith("#")]
 
 
+def sha256_of(p):
+    """Content of the audio file a line ended up with: the editor refuses a file swapped after voiceover."""
+    return hashlib.sha256(Path(p).read_bytes()).hexdigest()
+
+
 def fingerprint(text, voice, model):
     return hashlib.sha256(f"{voice}|{model}|{text}".encode()).hexdigest()[:16]
 
@@ -187,8 +192,10 @@ def cmd_import(a):
         name = f"line-{i:02d}.mp3"
         subprocess.run(["ffmpeg", "-nostdin", "-v", "error", "-y", "-i", str(f), "-q:a", "2", str(dst / name)],
                        check=True, timeout=120)
-        rows.append({"n": i, "text": text, "file": name, "fp": "import", "chars": len(text), "from": f.name})
-    (dst / "manifest.json").write_text(json.dumps({"provider": "import", "lines": rows}, ensure_ascii=False,
+        rows.append({"n": i, "text": text, "file": name, "fp": "import", "chars": len(text), "from": f.name,
+                     "sha256": sha256_of(dst / name)})
+    (dst / "manifest.json").write_text(json.dumps({"provider": "import", "script": str(Path(a.script).resolve()),
+                                                   "lines": rows}, ensure_ascii=False,
                                                   indent=1), encoding="utf-8")
     out({"ok": True, "folder": str(dst), "lines": len(rows), "pairs": [[r["from"], r["text"]] for r in rows]})
 
@@ -208,7 +215,9 @@ def cmd_make(a):
     dst.mkdir(parents=True, exist_ok=True)
     man_path = dst / "manifest.json"
     old = json.loads(man_path.read_text(encoding="utf-8")) if man_path.is_file() else {"lines": []}
-    done = {l["fp"]: l for l in old.get("lines", []) if (dst / l["file"]).is_file()}
+    # reuse a line only if its file is still the one this tool made (a swapped file is made again, not re-blessed)
+    done = {l["fp"]: l for l in old.get("lines", []) if (dst / l["file"]).is_file()
+            and (not l.get("sha256") or sha256_of(dst / l["file"]) == l["sha256"])}
     model = a.model if a.provider == "elevenlabs" else a.provider
     if (a.dry_run or a.provider == "system") and not shutil.which("ffmpeg"):
         stop("需要 FFmpeg（运行 content-library 的 act.py setup 自动安装）")
@@ -245,7 +254,7 @@ def cmd_make(a):
             except OSError:
                 pass
             made += 1
-        rows.append({"n": i, "text": text, "file": name, "fp": fp, "chars": len(text)})
+        rows.append({"n": i, "text": text, "file": name, "fp": fp, "chars": len(text), "sha256": sha256_of(dst / name)})
         man_path.write_text(json.dumps({"provider": a.provider, "voice": a.voice, "model": model, "dry_run": a.dry_run,
                                         "script": str(Path(a.script).resolve()), "lines": rows},
                                        ensure_ascii=False, indent=1), encoding="utf-8")
