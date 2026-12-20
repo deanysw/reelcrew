@@ -64,10 +64,10 @@ pass "FX-2 fit slow: the short shot plays at 0.7x, freeze drops from ${F0}s to u
 plan move "{\"motion\":\"push\",\"lines\":[{\"text\":\"One\",\"seconds\":5,\"shots\":[{\"id\":\"$S0\",\"crop\":{\"x\":0.3,\"y\":0.5,\"zoom\":1.2}}]},{\"text\":\"Two\",\"seconds\":2,\"shots\":[{\"id\":\"$S1\",\"motion\":\"punch\"},\"$S2\"]}]}"
 render move
 python3 -c "import json;print(json.dumps(json.load(open('$(tl move)'))))" | expect "FX-3" \
-  "d['segments'][0]['crop']['zoom']==1.2 and d['segments'][0]['motion']['zoom_from']==1.2 and abs(d['segments'][0]['motion']['zoom_to']-1.296)<1e-3 and d['segments'][1]['motion']['zoom_from']==1.15 and d['segments'][2]['motion_type']=='push'"
+  "d['segments'][0]['crop']['zoom']==1.2 and d['segments'][0]['motion']['zoom_from']==1.2 and abs(d['segments'][0]['motion']['zoom_to']-1.32)<1e-3 and d['segments'][1]['motion']['zoom_from']==1.12 and d['segments'][2]['motion_type']=='push'"
 a=$(ffmpeg -v error -ss 5.5 -i "$L/成片/base.mp4" -frames:v 1 -f rawvideo -pix_fmt gray - | md5sum); b=$(ffmpeg -v error -ss 5.5 -i "$L/成片/move.mp4" -frames:v 1 -f rawvideo -pix_fmt gray - | md5sum)
 [ "$a" != "$b" ] || fail "FX-3 punch frame identical to plain frame"
-pass "FX-3 crop (x 0.3, 1.2x), slow push on every shot, punch-in on one shot: recorded per segment and visible in the picture"
+pass "FX-3 crop (x 0.3, 1.2x), slow push (+10%) on every shot, punch-in on one shot: recorded per segment and visible in the picture"
 
 # ---- FX-4 flash on each new line: the frame right after the cut is much brighter ----
 plan flash '{"transition":"flash-lines"}'; render flash
@@ -78,13 +78,13 @@ python3 -c "assert $yf > $yb + 40, ($yf, $yb)" || fail "FX-4 flash not bright ($
 pass "FX-4 flash-lines: white flash at the start of line 2 only (brightness $yb -> $yf), recorded as out/in on both sides of the cut"
 
 # ---- FX-5 hook title: drawn in the first seconds only, recorded as an overlay ----
-plan hook '{"hook_title":{"text":"Stop checking your phone","seconds":2}}'; render hook
+plan hook '{"hook_title":{"text":"One tiny dot charges my Apple Watch","seconds":2}}'; render hook
 python3 -c "import json;print(json.dumps(json.load(open('$(tl hook)'))))" | expect "FX-5" \
-  "d['overlays'][0]['type']=='title' and d['overlays'][0]['t_out']==2.0 and d['overlays'][0]['text']=='Stop checking your phone'"
+  "d['overlays'][0]['type']=='title' and d['overlays'][0]['t_out']==2.0 and d['overlays'][0]['text']=='One tiny dot charges my Apple Watch' and d['overlays'][0]['style']['lines']==2"
 band(){ ffmpeg -v error -ss "$2" -i "$1" -frames:v 1 -vf "crop=iw:ih*0.15:0:ih*0.19,signalstats,metadata=print:key=lavfi.signalstats.YMAX:file=-" -f null - | sed -n "s/.*YMAX=//p" | head -1; }
 python3 -c "assert $(band "$L/成片/hook.mp4" 1) >= 230 and $(band "$L/成片/base.mp4" 1) < 200 and abs($(band "$L/成片/hook.mp4" 3) - $(band "$L/成片/base.mp4" 3)) < 15" \
   || fail "FX-5 title should show (white text) at 1 s and be gone at 3 s"
-pass "FX-5 hook title shows at 1 s, gone at 3 s; recorded in overlays"
+pass "FX-5 hook title in at most 2 balanced lines, shows at 1 s, gone at 3 s; recorded in overlays"
 
 # ---- FX-6 sound effects on cuts, loud enough to hear over the music ----
 plan sfx '{"sfx":{"on":"cuts","sound":"pop","volume":1.0}}'; render sfx

@@ -12,7 +12,7 @@ TEMPLATES = Path(__file__).resolve().parents[2] / "auto-edit" / "templates"
 
 PLAN_KEYS = ("fit", "motion", "transition", "hook_title", "bgm_duck", "sfx", "_template")   # 进版本号：改了就要重新确认试片
 SHOT_KEYS = ("crop", "motion", "transition", "speed")
-MOTIONS = {"push": (1.0, 1.08), "pull": (1.08, 1.0), "punch": (1.15, 1.15)}
+MOTIONS = {"push": (1.0, 1.1), "pull": (1.1, 1.0), "punch": (1.12, 1.12)}
 SOUNDS = ("whoosh", "pop", "click", "ding")
 SOUND_LEAD = {"whoosh": 0.25}     # 嗖声在切点前开始，切点时最响
 MIN_SLOW = 0.7                    # fit=slow 最多慢到 0.7 倍，再慢就定格补
@@ -83,6 +83,8 @@ def problems(plan, n_lines):
         else:
             if not 0.5 <= float(t.get("seconds", 2.5)) <= 6:
                 errs.append("hook_title 的 seconds 要在 0.5 到 6 秒之间")
+            if t.get("position") not in (None, "top", "middle", "bottom"):
+                errs.append('hook_title 的 position 只能是 "top"（默认，画面上方）、"middle" 或 "bottom"；大字挡住产品时换个位置')
             if t.get("style") not in (None, "outline", "box"):
                 errs.append('hook_title 的 style 只能是 "outline"（白字黑边，默认）或 "box"（白底黑字）')
     if plan.get("bgm_duck") not in (None, True, False):
@@ -200,18 +202,23 @@ def flash_filters(times, FPS):
 
 
 def _wrap(text, per_line):
-    words, lines, cur = text.split(), [], ""
-    if len(words) <= 1 and len(text) > per_line:      # 中文等不靠空格分词的，按字数断
-        return [text[i:i + per_line] for i in range(0, len(text), per_line)]
-    for w in words:
-        if cur and len(cur) + 1 + len(w) > per_line:
-            lines.append(cur)
-            cur = w
-        else:
-            cur = f"{cur} {w}".strip()
-    if cur:
-        lines.append(cur)
-    return lines
+    """最多两行，两行长度尽量一样（不留孤零零一个词）。放不下两行时返回 None，调用方缩小字号再试。"""
+    words = text.split()
+    if len(words) <= 1:                                  # 中文等不靠空格分词的，按字数对半断
+        if len(text) <= per_line:
+            return [text]
+        half = (len(text) + 1) // 2
+        return [text[:half], text[half:]] if half <= per_line else None
+    if len(text) <= per_line:
+        return [text]
+    best = None
+    for k in range(1, len(words)):
+        a, b = " ".join(words[:k]), " ".join(words[k:])
+        if len(a) <= per_line and len(b) <= per_line:
+            score = abs(len(a) - len(b))
+            if best is None or score < best[0]:
+                best = (score, [a, b])
+    return best[1] if best else None
 
 
 BOLD_LATIN = ["/System/Library/Fonts/Supplemental/Arial Bold.ttf", "/Library/Fonts/Arial Bold.ttf",
@@ -235,9 +242,15 @@ def title_filter(title, W, H, fontfile, td):
     style = title.get("style") or "outline"
     cjk = sum(1 for ch in text if ord(ch) > 0x2E80) > len(text) / 3
     fs = int(W * (0.085 if not cjk else 0.075))
-    per = max(6, int(W * 0.84 / (fs * (1.0 if cjk else 0.55))))
-    lines = _wrap(text, per)[:3]
-
+    while True:   # 两行放不下就缩小字号，最小到画面宽度的 5%
+        per = max(6, int(W * 0.86 / (fs * (1.0 if cjk else 0.56))))
+        lines = _wrap(text, per)
+        if lines or fs <= int(W * 0.05):
+            break
+        fs = int(fs * 0.9)
+    lines = lines or _wrap(text, 10 ** 6)
+    pos = title.get("position") or "top"
+    y0 = {"top": 0.17, "middle": 0.42, "bottom": 0.66}[pos]
     def esc(x):
         return str(x).replace("\\", "/").replace(":", "\\:").replace("'", "\\'")
     look = ("fontcolor=white:borderw=%d:bordercolor=black" % max(4, fs // 12)) if style == "outline" else \
@@ -247,10 +260,10 @@ def title_filter(title, W, H, fontfile, td):
         tf = Path(td) / f"title-{k}.txt"
         tf.write_text(line, encoding="utf-8")
         parts.append(f"drawtext=fontfile='{esc(fontfile)}':textfile='{esc(tf)}':expansion=none:fontsize={fs}:{look}"
-                     f":x=(w-text_w)/2:y={int(H * 0.2) + k * int(fs * 1.3)}:enable='lt(t,{secs:.3f})'")
+                     f":x=(w-text_w)/2:y={int(H * y0) + k * int(fs * 1.3)}:enable='lt(t,{secs:.3f})'")
     f = ",".join(parts)
     rec = {"type": "title", "t_in": 0.0, "t_out": round(secs, 3), "text": text,
-           "style": {"look": style, "fontsize": fs, "y": round(0.2, 2)}, "segment": None}
+           "style": {"look": style, "fontsize": fs, "position": pos, "lines": len(lines)}, "segment": None}
     return f, rec
 
 

@@ -46,9 +46,9 @@
 ```
 
 - `fit`：镜头比这句台词短时怎么办。`"freeze"`（默认）定格补足；`"slow"` 先放慢，最多慢到 0.7 倍，还不够再定格。
-- `motion`：每个镜头的运镜。`"push"` 慢慢推近（放大 8%），`"pull"` 慢慢拉远，`"punch"` 直接放大 15%（强调），`"none"` 不动。单个镜头可以另写 `motion` 覆盖。
+- `motion`：每个镜头的运镜。`"push"` 慢慢推近（放大 10%），`"pull"` 慢慢拉远，`"punch"` 直接放大 12%（强调）。放大是以 `crop` 的中心为准的，产品不在画面正中时，给那个镜头写 `crop` 的 x/y 指向产品，否则放大会把产品裁出画面，`"none"` 不动。单个镜头可以另写 `motion` 覆盖。
 - `transition`：`"flash-lines"` 每句开头闪白一下（第一句除外）。单个镜头写 `"transition": "flash"`。
-- `hook_title`：开头大字，放在画面上方约 1/5 处，避开平台顶部按钮。`seconds` 0.5–6 秒；`style` 为 `"outline"`（白字黑边，默认）或 `"box"`（白底黑字）。字体和字幕共用（`caption_font` / `caption_fontfile`）。
+- `hook_title`：开头大字，最多两行，两行长度尽量一样，放不下会自动缩小字号。`position` 默认 `"top"`（画面上方，避开平台顶部按钮），挡住产品时改 `"middle"` 或 `"bottom"`。`seconds` 0.5–6 秒；`style` 为 `"outline"`（白字黑边，默认）或 `"box"`（白底黑字）。字体和字幕共用（`caption_font` / `caption_fontfile`）。
 - `bgm_duck`：`true` 时有人声的地方背景音乐自动压低约 9 dB，人声停了再回来。需要同时有配音和 `bgm`。
 - `sfx`：音效。`on` 为 `"cuts"`（每次换镜头）、`"lines"`（每句开头）、`"title"`（开头大字出现时）；也可以写 `"t": 秒数` 或 `"line": 第几句`。`sound` 用内置的 `whoosh`（嗖）/ `pop`（啵）/ `click`（咔）/ `ding`（叮），都是程序现场合成、没有版权问题；也可以写自己的音效文件路径。`volume` 默认 0.5。
 - 镜头级字段：`crop` `{"x", "y", "zoom"}` 裁切中心（0–1，0.5 是正中）和放大倍数（1–3），主体不在画面中间时用；`speed` 0.5–2 倍速；`motion`、`transition` 同上。

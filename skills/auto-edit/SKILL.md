@@ -9,7 +9,7 @@ description: 剪辑师。按校验通过的 plan.json 把镜头、配音、背�
 ## 步骤
 1. `python3 act.py check plan.json`，必须 `ok: true`。
 2. 先问用户发哪个平台，定画幅。试片：`python3 act.py render plan.json --out 成片/名字-试片.mp4 --no-ledger`（不记用量）。
-3. 抽看开头 3 秒、每次换镜处、结尾：画面和台词是否对得上；开了字幕的话，字幕是否遮挡产品。
+3. 抽看开头 3 秒、每次换镜处、结尾：画面和台词是否对得上；开了字幕的话，字幕是否遮挡产品；有开头大字的，大字是否挡住产品（挡了就改 `hook_title.position`）；有放大（punch / push）的镜头，产品是否被裁出画面（被裁就给这个镜头写 `crop` 指向产品）。用了模板的，模板说明见 `templates/README.md`。
 4. 用户看过试片说可以：`python3 act.py approve plan.json`（确认只对这一版有效）。
 5. 正式：`python3 act.py render plan.json --out 成片/名字.mp4`，自动记账。试片之后计划改过、试片被删或被换，会拒绝出正式版、不记账，先出新试片。
 6. 报告：成片路径、时长、用了哪些镜头。每次出片都会自动留一份成片档案（结果里的 `archive`），不用另外操作。结果里 `missing_lines` 不为 0 时，这是带字卡的样片：把 `shoot_list`（补拍清单）交给用户，补拍入库后改 plan 再出正式版。
