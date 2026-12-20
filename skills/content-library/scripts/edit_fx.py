@@ -4,10 +4,13 @@
 每个效果实际怎么用的，都会写进成片档案的 timeline.json（speed / crop / motion / transition / overlays / audio）。
 只用 Python 标准库和 FFmpeg。
 """
+import json
 import subprocess
 from pathlib import Path
 
-PLAN_KEYS = ("fit", "motion", "transition", "hook_title", "bgm_duck", "sfx")   # 进版本号：改了就要重新确认试片
+TEMPLATES = Path(__file__).resolve().parents[2] / "auto-edit" / "templates"
+
+PLAN_KEYS = ("fit", "motion", "transition", "hook_title", "bgm_duck", "sfx", "_template")   # 进版本号：改了就要重新确认试片
 SHOT_KEYS = ("crop", "motion", "transition", "speed")
 MOTIONS = {"push": (1.0, 1.08), "pull": (1.08, 1.0), "punch": (1.15, 1.15)}
 SOUNDS = ("whoosh", "pop", "click", "ding")
@@ -16,9 +19,55 @@ MIN_SLOW = 0.7                    # fit=slow 最多慢到 0.7 倍，再慢就定
 DUCK = {"to": 0.35, "attack": 0.015, "release": 0.35}
 
 
+# ---------- 模板 ----------
+def template_list():
+    out = []
+    for p in sorted(TEMPLATES.glob("*.json")):
+        try:
+            t = json.loads(p.read_text(encoding="utf-8"))
+            out.append({"id": p.stem, "name": t.get("name"), "version": t.get("version"), "for": t.get("for")})
+        except ValueError:
+            continue
+    return out
+
+
+def apply_template(plan):
+    """plan 里写 "template": "<id>"：模板里的剪辑手法当缺省值，plan 自己写了的以 plan 为准。
+    开头大字的文字由 plan 给（"hook_title": "文字" 或 {"text": ...}），样式和秒数来自模板。"""
+    ht = plan.get("hook_title")
+    if isinstance(ht, str):
+        plan = dict(plan, hook_title={"text": ht})
+    tid = plan.get("template")
+    if not tid:
+        return plan
+    p = TEMPLATES / f"{tid}.json"
+    if not p.is_file():
+        return dict(plan, _template_error=f"找不到模板 {tid}。现有模板：" + "、".join(t["id"] for t in template_list()))
+    tpl = json.loads(p.read_text(encoding="utf-8"))
+    merged = dict(plan)
+    for k, v in (tpl.get("plan") or {}).items():
+        if k == "hook_title":
+            user = merged.get("hook_title")
+            if isinstance(user, dict) and user.get("text"):
+                merged[k] = {**v, **user}
+            continue
+        merged.setdefault(k, v)
+    merged["_template"] = {"id": tid, "version": tpl.get("version"), "roles": tpl.get("roles") or {}}
+    return merged
+
+
+def template_of(plan):
+    t = plan.get("_template")
+    return {"id": t["id"], "version": t["version"]} if t else None
+
+
+def _role_rule(plan, ln):
+    return ((plan.get("_template") or {}).get("roles") or {}).get((ln or {}).get("role")) or {}
+
+
 # ---------- 检查 ----------
 def problems(plan, n_lines):
-    errs = []
+    errs = [plan["_template_error"]] if plan.get("_template_error") else []
     fit = plan.get("fit")
     if fit not in (None, "freeze", "slow"):
         errs.append('fit 只能是 "freeze"（镜头不够长就定格，默认）或 "slow"（先放慢，最多到 0.7 倍，还不够再定格）')
@@ -75,7 +124,7 @@ def shot_version_part(ref):
 
 
 # ---------- 每个镜头 ----------
-def shot_plan(plan, ref, each, avail, first_in_line, line_no):
+def shot_plan(plan, ref, each, avail, first_in_line, line_no, ln=None):
     """一个镜头怎么放：返回 dict(speed, take, freeze, crop, motion, transition_in)。
     each = 这个镜头在成片里要占的秒数；avail = 原片可用秒数。"""
     r = ref if isinstance(ref, dict) else {}
@@ -91,13 +140,14 @@ def shot_plan(plan, ref, each, avail, first_in_line, line_no):
     freeze = max(0.0, each - out_len)
     c = r.get("crop") or {}
     crop = {"x": float(c.get("x", 0.5)), "y": float(c.get("y", 0.5)), "zoom": float(c.get("zoom", 1.0))}
-    m = r.get("motion", plan.get("motion"))
+    role = _role_rule(plan, ln) if first_in_line else {}
+    m = r.get("motion", role.get("motion", plan.get("motion")))
     motion = None
     if m in MOTIONS:
         z0, z1 = MOTIONS[m]
         motion = {"type": m, "zoom_from": round(crop["zoom"] * z0, 3), "zoom_to": round(crop["zoom"] * z1, 3),
                   "x_from": crop["x"], "y_from": crop["y"], "x_to": crop["x"], "y_to": crop["y"]}
-    t = r.get("transition")
+    t = r.get("transition", role.get("transition"))
     if t is None and plan.get("transition") == "flash-lines" and first_in_line and line_no > 0:
         t = "flash"
     tin = {"type": "flash", "seconds": 0.1} if t == "flash" else None
@@ -164,9 +214,23 @@ def _wrap(text, per_line):
     return lines
 
 
+BOLD_LATIN = ["/System/Library/Fonts/Supplemental/Arial Bold.ttf", "/Library/Fonts/Arial Bold.ttf",
+              "C:/Windows/Fonts/arialbd.ttf", "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"]
+
+
+def title_font(text, fallback):
+    """英文标题用粗体（醒目），含中日韩文字时用字幕字体（保证能显示）。"""
+    if sum(1 for ch in text if ord(ch) > 0x2E80) == 0:
+        for f in BOLD_LATIN:
+            if Path(f).is_file():
+                return f
+    return fallback
+
+
 def title_filter(title, W, H, fontfile, td):
     """开头大字：画面上方约 1/5 处（避开平台顶部按钮），默认白字黑边。返回 (filter, overlay 记录)。"""
     text = str(title["text"]).strip()
+    fontfile = title_font(text, fontfile)
     secs = float(title.get("seconds", 2.5))
     style = title.get("style") or "outline"
     cjk = sum(1 for ch in text if ord(ch) > 0x2E80) > len(text) / 3
@@ -182,7 +246,7 @@ def title_filter(title, W, H, fontfile, td):
     for k, line in enumerate(lines):   # one drawtext per line, so every line is centred on its own
         tf = Path(td) / f"title-{k}.txt"
         tf.write_text(line, encoding="utf-8")
-        parts.append(f"drawtext=fontfile='{esc(fontfile)}':textfile='{esc(tf)}':fontsize={fs}:{look}"
+        parts.append(f"drawtext=fontfile='{esc(fontfile)}':textfile='{esc(tf)}':expansion=none:fontsize={fs}:{look}"
                      f":x=(w-text_w)/2:y={int(H * 0.2) + k * int(fs * 1.3)}:enable='lt(t,{secs:.3f})'")
     f = ",".join(parts)
     rec = {"type": "title", "t_in": 0.0, "t_out": round(secs, 3), "text": text,
@@ -217,6 +281,10 @@ def sfx_events(plan, segs, lines_t):
             ts = sorted({round(s["t_in"], 4) for s in segs if s["t_in"] > 0.01})
         for t in ts:
             ev.append({"sound": snd, "t": round(t, 4), "volume": vol})
+    for k, ln in enumerate(plan.get("lines") or []):   # 模板按句子的作用（role）加的音效
+        rr = _role_rule(plan, ln).get("sfx")
+        if rr and k < len(lines_t):
+            ev.append({"sound": rr.get("sound", "pop"), "t": round(lines_t[k], 4), "volume": float(rr.get("volume", 0.5))})
     return ev
 
 

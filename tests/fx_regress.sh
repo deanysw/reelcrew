@@ -123,4 +123,18 @@ pass "FX-8 adding an effect changes the version ($v1 -> $v3)"
 plan bad '{"motion":"spin","fit":"fast","sfx":{"on":"beats"}}'
 act check "$L/脚本/bad.json" | expect "FX-9" "not d['ok'] and len([p for p in d['problems'] if 'motion' in p or 'fit' in p or 'sfx' in p])==3"
 pass "FX-9 bad motion / fit / sfx values are refused by check"
+# ---- FX-10 a template fills in the effects; the plan's own fields win; roles add emphasis ----
+python3 - "$L/脚本/tpl.json" "$S0" "$S1" "$S2" <<'PY2'
+import json,sys
+out,a,b,c=sys.argv[1:]
+json.dump({"title":"tpl","template":"deal","hook_title":"50% off today","motion":"none","bgm":"../bgm.wav",
+ "lines":[{"text":"Price drop","seconds":3,"role":"hook","shots":[a]},{"text":"Now 20 dollars","seconds":2,"role":"deal","shots":[b]},
+          {"text":"Tap the link","seconds":2,"role":"cta","shots":[c]}]},open(out,"w"),ensure_ascii=False)
+PY2
+render tpl
+python3 -c "import json;print(json.dumps(json.load(open('$(tl tpl)'))))" | expect "FX-10" \
+  "d['template']=={'id':'deal','version':'1'} and d['overlays'][0]['text']=='50% off today' and d['overlays'][0]['t_out']==4.0 and d['overlays'][0]['style']['look']=='box' and d['segments'][0]['motion'] is None and d['segments'][1]['motion_type']=='punch' and d['segments'][2]['motion_type']=='push' and sorted(x['file'] for x in d['audio']['sfx'])==['builtin:ding','builtin:pop'] and abs(d['segments'][0]['speed']-1.0)<1e-6"
+plan nope '{"template":"nope"}'
+act check "$L/脚本/nope.json" | expect "FX-10b" "not d['ok'] and any('找不到模板' in p for p in d['problems'])"
+pass "FX-10 template deal: title text from the plan, box style and 4 s from the template, punch + ding on the deal line, push on the call to action, plan's motion none kept; unknown template refused"
 echo "fx regression passed"

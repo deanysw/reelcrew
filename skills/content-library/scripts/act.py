@@ -277,7 +277,7 @@ def wrap_caption(text, W, H, fontsize):
 def load_plan(path):
     plan = json.loads(Path(path).read_text(encoding="utf-8"))
     base = Path(path).resolve().parent
-    return plan, base
+    return fx.apply_template(plan), base   # 0.5.0: "template" fills in the editing effects the plan leaves out
 
 
 def shot_ref(x):
@@ -800,7 +800,7 @@ def write_archive(root, dst, vsum, kind, pid, task, ver, parts, plan_path, voice
                    "volume": plan.get("bgm_volume", 0.12 if voice else 0.5), "ducking": timeline.get("ducking")}
         tl = {"schema": TIMELINE_SCHEMA,
               "video": {"sha256": vsum, "size": f"{size[0]}x{size[1]}", "fps": fps, "seconds": round(seconds, 3)},
-              "template": None, "lines": timeline["lines"], "segments": timeline["segments"],
+              "template": fx.template_of(plan), "lines": timeline["lines"], "segments": timeline["segments"],
               "overlays": timeline.get("overlays") or [],
               "audio": {"voice": [{"n": x["n"], "file": x["audio"], "sha256": x["audio_sha256"]}
                                   for x in timeline["lines"] if x.get("audio")],
@@ -995,7 +995,7 @@ def cmd_render(a):
                 each = (round((tt + sec) * FPS) - round(tt * FPS)) / FPS
                 t_in = round(tt * FPS) / FPS
                 tt += sec
-                spd = fx.shot_plan(plan, ref, each, end - start, j == 0, i)
+                spd = fx.shot_plan(plan, ref, each, end - start, j == 0, i, ln)
                 take, tpad = spd["take"], spd["freeze"]
                 segs.append(seg_record(len(segs), i, "shot", t_in, round(t_in + each, 4), shot=sid, source=s["source"],
                                        source_sha256=(idx.get("sources", {}).get(s["source"]) or {}).get("sha256")
@@ -1102,6 +1102,7 @@ def cmd_render(a):
         title_warning = None
         if plan.get("hook_title"):
             tfont, _fam = caption_font(plan)
+            tfont = tfont or fx.title_font(str(plan["hook_title"].get("text", "")), None)
             if tfont:
                 tf_, trec = fx.title_filter(plan["hook_title"], W, H, tfont, td)
                 extra_vf.append(tf_)

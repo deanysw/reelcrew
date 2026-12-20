@@ -1,0 +1,22 @@
+{
+  "name": "开箱上手",
+  "version": "1",
+  "for": "第一次给大家看这个东西：拆开、上手、演示怎么用。没有真人出镜也能做，配音讲解。",
+  "evidence": "790 条爆款里「开箱/上手演示」97 条，销量中位 1,719；平均 4.5 秒一个镜头，第一刀约 2.9 秒。卖得最好的 80 条里 65% 开头有大字，75% 第 1 秒就出产品。",
+  "structure": [
+    {"role": "hook", "say": "一句话说它解决什么，或者「我买了个……」", "shot": "产品清楚地在画面里（第 1 秒就要出现）", "seconds": "2–4"},
+    {"role": "demo", "say": "拆开 / 拿出来 / 第一次用", "shot": "手拿产品的特写", "seconds": "3–5，可以 2–3 句"},
+    {"role": "proof", "say": "最关键的那个功能，当场演示", "shot": "能看清功能的镜头（插上、亮灯、充上）", "seconds": "4–6"},
+    {"role": "cta", "say": "一句收尾：适合谁 / 去哪买", "shot": "产品全貌或使用场景", "seconds": "2–3"}
+  ],
+  "plan": {
+    "hook_title": {"seconds": 3.5, "style": "outline"},
+    "fit": "slow",
+    "motion": "push",
+    "bgm_duck": true,
+    "sfx": [{"on": "title", "sound": "pop", "volume": 0.5}]
+  },
+  "roles": {
+    "proof": {"motion": "punch"}
+  }
+}
