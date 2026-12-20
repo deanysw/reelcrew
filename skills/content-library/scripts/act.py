@@ -32,7 +32,7 @@ from clipmind import (Stop, Lock, now, load, save, library_root, data_dir, index
                       products_of, uses_of, need_ffmpeg, duration, USAGE, RISK)
 
 cm.PROG = "act.py"  # ClipMind's hints name the command the user actually runs
-VERSION = "0.2.2"
+VERSION = "0.3.0"
 SCHEMA = cm.SCHEMA
 CONF_DIR = Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config")) / "reelcrew"
 
@@ -410,6 +410,31 @@ def shot_ref(x):
     return x, None, None
 
 
+def shot_seconds(ln, line_dur):
+    """How long each shot of a line stays on screen. A shot may fix its own time with {"id", "seconds": 1.0};
+    the rest of the line is shared evenly by the shots without one. -> (list, problem or None)"""
+    refs = ln.get("shots") or []
+    fixed = []
+    for r in refs:
+        v = r.get("seconds") if isinstance(r, dict) else None
+        try:
+            fixed.append(None if v is None else float(v))
+        except (TypeError, ValueError):
+            return [line_dur / max(1, len(refs))] * len(refs), f"镜头的 seconds 要写数字：{v}"
+    if any(v is not None and v <= 0 for v in fixed):
+        return [line_dur / max(1, len(refs))] * len(refs), "镜头的 seconds 要大于 0"
+    used = sum(v for v in fixed if v is not None)
+    free = [i for i, v in enumerate(fixed) if v is None]
+    if used > line_dur + 0.02 or (free and used >= line_dur - 0.05):
+        return [line_dur / max(1, len(refs))] * len(refs), \
+            f"指定的镜头秒数合计 {used:.2f} 秒，这句只有 {line_dur:.2f} 秒" + ("，其他镜头没时间了" if free else "")
+    if not free and abs(used - line_dur) > 0.02:
+        # every shot fixed but they don't add up: stretch the last one so the picture still covers the line
+        fixed[-1] += line_dur - used
+    rest = (line_dur - used) / len(free) if free else 0
+    return [v if v is not None else rest for v in fixed], None
+
+
 def shot_window(s, cin, cout):
     """Absolute (start, end) in the source for a shot, optionally trimmed to in/out."""
     a = s["start"] + float(cin or 0)
@@ -560,7 +585,8 @@ def version_of(root, plan, base, voice, idx, size, fps):
             s = idx["shots"].get(sid) or {}
             src = root / s.get("source", "")
             st = src.stat() if s and src.is_file() else None
-            row.append([sid, cin, cout, s.get("start"), s.get("end"),
+            fixed = ref.get("seconds") if isinstance(ref, dict) else None
+            row.append(([sid, cin, cout] + ([{"seconds": fixed}] if fixed is not None else [])) + [s.get("start"), s.get("end"),
                         (idx.get("sources", {}).get(s.get("source")) or {}).get("sha256"),
                         st.st_size if st else None, st.st_mtime_ns if st else None])
         shots.append(row)
@@ -664,8 +690,10 @@ def check_plan(root, plan, base, warns=None, mism=None):
             line_dur = duration(voice["dir"] / voice["lines"][i - 1]["file"]) + float(plan.get("gap", 0.15))
         else:
             line_dur = float(ln.get("seconds") or 0)
-        each = line_dur / max(1, len(ln["shots"]))
-        for ref in ln.get("shots", []):
+        secs, why = shot_seconds(ln, line_dur)
+        if why:
+            errs.append(f"第 {i} 句: {why}")
+        for ref, each in zip(ln.get("shots", []), secs):
             sid, cin, cout = shot_ref(ref)
             s = idx["shots"].get(sid)
             if not s:
@@ -815,7 +843,8 @@ def cmd_render(a):
                 # 缺镜头：先出一张深色字卡占位，字幕标出缺什么，成片能看节奏，补拍后换掉
                 part = td / f"p{i:03d}_00.mp4"
                 subprocess.run(["ffmpeg", "-nostdin", "-v", "error", "-y", "-f", "lavfi", "-i",
-                                f"color=c=0x1f2937:s={W}x{H}:r={FPS}:d={dur:.3f}", "-vf", "format=yuv420p",
+                                f"color=c=0x1f2937:s={W}x{H}:r={FPS}:d={(round((t + dur) * FPS) - round(t * FPS)) / FPS:.4f}",
+                                "-vf", "format=yuv420p",
                                 "-c:v", "libx264", "-preset", "veryfast", "-crf", "18", str(part)],
                                check=True, timeout=120)
                 parts.append(part)
@@ -823,11 +852,15 @@ def cmd_render(a):
                 cues.append((t, t + dur, f"【待补拍】{miss}"))
                 t += dur
                 continue
-            each = dur / len(ln["shots"])
-            for j, ref in enumerate(ln["shots"]):
+            secs, _ = shot_seconds(ln, dur)
+            tt = t
+            for j, (ref, sec) in enumerate(zip(ln["shots"], secs)):
                 sid, cin, cout = shot_ref(ref)
                 s = idx["shots"][sid]
                 start, end = shot_window(s, cin, cout)
+                # cut on whole frames of the shared timeline, so cuts don't drift line after line
+                each = (round((tt + sec) * FPS) - round(tt * FPS)) / FPS
+                tt += sec
                 take = min(each, end - start)
                 tpad = each - take
                 part = td / f"p{i:03d}_{j:02d}.mp4"
@@ -913,8 +946,8 @@ def cmd_render(a):
     if gaps:
         shoot_list = dst.with_name(dst.stem + "-补拍清单.md")
         shoot_list.write_text(f"# 补拍清单：{plan.get('title') or Path(a.plan).stem}\n\n| 句子 | 台词 | 缺什么画面 |\n|---|---|---|\n"
-                              + "".join(f"| 第 {g['line'] + 1} 句 | {g['text']} | {g['missing']} |\n" for g in gaps),
-                              encoding="utf-8")
+                              + "".join(f"| 第 {g['line'] + 1} 句 | {g['text']} | {g['missing']} |\n" for g in gaps)
+                              + reshoot_details(root, gaps), encoding="utf-8")
     final_cut = not a.no_ledger and not gaps  # 有缺镜头的只是样片，不记账、不算成片
     if final_cut:
         with Lock(root):
@@ -1035,6 +1068,62 @@ def _files_under(root, pattern):
             yield f
 
 
+RESHOOT_FIELDS = (("framing", "构图"), ("start", "开始时"), ("action", "动作"), ("end", "结束时"),
+                  ("hold", "前后留多久"), ("must_see", "必须看得见"))
+
+
+def reshoot_details(root, gaps):
+    """Copy the director's reshoot sheet (brief gaps[].reshoot) for the missing lines, matched by line text."""
+    want = {_clean(g["text"]): g for g in gaps}
+    out = []
+    for bp in sorted((data_dir(root) / "director").glob("*/brief.json")):
+        try:
+            b = json.loads(bp.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        text = {ln.get("id"): ln.get("text", "") for ln in b.get("lines") or []}
+        for gp in b.get("gaps") or []:
+            g = want.get(_clean(text.get(gp.get("line"), "")))
+            rs = gp.get("reshoot") or {}
+            if not g or not rs:
+                continue
+            out.append(f"\n## 第 {g['line'] + 1} 句怎么拍（来自编导单 {bp.parent.name}）\n\n"
+                       + (f"- 要拍的：{gp['need']}\n" if gp.get("need") else "")
+                       + "".join(f"- {zh}：{rs[k]}\n" for k, zh in RESHOOT_FIELDS if rs.get(k)))
+            want.pop(_clean(g["text"]), None)
+    return "".join(out)
+
+
+def director_summary(root):
+    """The newest director brief, boiled down so a new session can pick up without the old chat (D08)."""
+    try:
+        sys.path.insert(0, str(HERE.parents[2] / "script-write" / "scripts"))
+        import director
+    except ImportError:
+        return None
+    briefs = director.find_briefs(root)
+    if not briefs:
+        return None
+    bp = max(briefs, key=lambda p: p.stat().st_mtime)
+    try:
+        b = json.loads(bp.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {"task": bp.parent.name, "file": str(bp), "problem": "brief.json 读不了"}
+    sel = b.get("selected") or {}
+    found = director.selected_script(root)
+    goal = ((b.get("brief") or {}).get("goal") or {}).get("value")
+    return {"task": b.get("task_id") or bp.parent.name, "file": str(bp), "product": b.get("product"), "goal": goal,
+            "angles": [a.get("id") for a in b.get("angles") or []],
+            "recommend": (b.get("recommend") or {}).get("angle"),
+            "selected": sel.get("angle"), "selected_why": sel.get("why"), "selected_by": sel.get("by"),
+            "selected_script": str(found[0]) if found and found[1] == bp else None,
+            "selection_problem": found[2] if found and found[1] == bp else None,
+            "unknown": [k for k, v in (b.get("brief") or {}).items() if isinstance(v, dict) and v.get("value") in (None, "")],
+            "open_questions": b.get("open_questions") or [],
+            "hypotheses": [c.get("text") for c in b.get("claims") or [] if c.get("type") == "hypothesis"],
+            "gaps": [g.get("need") for g in b.get("gaps") or []]}
+
+
 def cmd_next(a):
     """制片：看一眼现在的情况，用大白话说下一步该做什么。一次只给一步；要先告诉用户的事放在 warnings。"""
     try:
@@ -1053,6 +1142,12 @@ def cmd_next(a):
     step = _next_step(a)
     if CONTEXT.get("library"):
         step["project"] = project_info()
+        try:
+            brief = director_summary(Path(CONTEXT["library"]))
+        except (OSError, ValueError):
+            brief = None
+        if brief:
+            step["brief"] = brief
     warns = _warnings(a)
     step["warnings"] = warns
     if warns:
@@ -1154,20 +1249,38 @@ def _next_step(a):
     tagged = [s for s in idx["shots"].values() if s["status"] == "已打标"]
     usable = [s for s in tagged if (s.get("tags") or {}).get("risk_status") == "可直接使用"]
     scripts = [f for f in _files_under(root, "*.txt") if f.parent.name == "脚本"]
+    brief = director_summary(root)
     if not scripts:
-        return out(_step("script", f"素材都理好了（{len(tagged)} 个镜头，{len(usable)} 个能直接用）。下一步写脚本。",
-                         ask="这条视频想突出哪个卖点？",
-                         then_ask=["有想参考的爆款视频链接吗？（没有也行）", "发哪个平台？（不确定就先按抖音/TikTok 竖屏做）"],
+        if brief:
+            return out(_step("script", f"简报在做了（{brief['task']}）。下一步：想三个角度、推荐一个、写台词。",
+                             ask=(brief.get("open_questions") or [None])[0], skill="script-write",
+                             do="按 script-write 的方法写角度和台词，写完跑 lint 和 brief-check"))
+        return out(_step("script", f"素材都理好了（{len(tagged)} 个镜头，{len(usable)} 个能直接用）。"
+                         "下一步编导先定简报：这条给谁看、什么时刻、凭什么信。",
+                         ask="这条视频最想让观众知道什么？（不确定就说「你推荐」）",
+                         then_ask=["有想参考的爆款视频链接吗？（没有也行）", "发哪个平台、什么语言、多长？"],
+                         do="编导把回答和已有资料写进 .clipmind/director/<任务名>/brief.json",
                          skill="script-write"))
     voiced = {f.parent.name.removesuffix("-试配") for f in _files_under(root, "manifest.json")}
     todo_voice = [f for f in scripts if f.stem not in voiced]
     plans = list(_files_under(root, "plan*.json"))
+    sel = brief.get("selected_script") if brief else None
+    if brief and brief.get("selection_problem"):
+        return out(_step("select", f"{brief['selection_problem']}，选稿要重新核对。",
+                         do=f"script_tool.py brief-check \"{brief['file']}\" → 用户确认后重新 select",
+                         skill="script-write"))
     if not (set(f.stem for f in scripts) & voiced) and not plans:  # 一版都还没配音，才停在配音这步
-        pick = todo_voice[-1]
+        if brief and brief.get("angles") and not sel:
+            return out(_step("select", f"有 {len(brief['angles'])} 个角度等你挑"
+                             + (f"，我推荐 {brief['recommend']}" if brief.get("recommend") else "") + "。没选定之前不配音。",
+                             ask="用哪一版？", do=f"用户选定后：script_tool.py select \"{brief['file']}\" <角度>",
+                             skill="script-write"))
+        pick = Path(sel) if sel else todo_voice[-1]
         tip = "用 ElevenLabs 配（你已经配好 Key）" if keys["elevenlabs"] else \
             "还没有配音 Key：可以先用免费的系统声音试听，满意再换 ElevenLabs"
-        return out(_step("voice", f"脚本写好了（{len(scripts)} 版）。挑一版来配音，{tip}。",
-                         ask="用哪一版脚本？" if len(todo_voice) > 1 else None,
+        return out(_step("voice", (f"选定的是 {pick.name}。" if sel else f"脚本写好了（{len(scripts)} 版）。挑一版来配音，")
+                         + tip + "。",
+                         ask="用哪一版脚本？" if len(todo_voice) > 1 and not sel else None,
                          do=f"voice.py make \"{pick}\" --dry-run 先试，再正式配",
                          skill="voiceover", scripts=[f.name for f in todo_voice]))
     if not plans:

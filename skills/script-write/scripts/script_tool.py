@@ -1,8 +1,10 @@
 #!/usr/bin/env python3
 """编导 helper: see what the library can show, then lint a script before voiceover.
 
-  stock            what the library can show right now (per product / per usage)
-  lint script.txt  line length, banned words, numbers not found in products.md
+  stock                 what the library can show right now (per product / per usage)
+  lint script.txt       banned words, numbers (and units) not in products.md, risky claims; long lines are a warning
+  brief-check brief     the director's brief: fact sources, number/unit binding, selection, shot evidence (read-only)
+  select brief angle    record which angle the user picked, bound to the script's current content
 """
 import argparse, json, re, sys
 from pathlib import Path
@@ -11,6 +13,7 @@ sys.dont_write_bytecode = True
 HERE = Path(__file__).resolve()
 sys.path.insert(0, str(HERE.parents[2] / "content-library" / "scripts"))
 import act  # noqa: E402
+import director  # noqa: E402
 
 # Words most short-video platforms flag as absolute or unprovable claims.
 DEFAULT_BANNED = ["best", "#1", "number one", "guaranteed", "guarantee", "100%", "cure", "miracle",
@@ -92,11 +95,12 @@ def cmd_lint(a):
     root = act.library_root(a.library)
     rules = rules_of(root)
     pm = act.data_dir(root) / "products.md"
-    facts = numbers(pm.read_text(encoding="utf-8")) if pm.is_file() else set()
+    card = pm.read_text(encoding="utf-8") if pm.is_file() else ""
+    facts = numbers(card)
     path = Path(a.script)
     if not path.is_file():
         out({"ok": False, "stop": f"找不到脚本: {path}"}); sys.exit(2)
-    lines, problems = [], []
+    lines, problems, warnings = [], [], []
     for raw in path.read_text(encoding="utf-8").splitlines():
         line = raw.strip()
         if not line or line.startswith("#"):
@@ -106,7 +110,8 @@ def cmd_lint(a):
         words = len(re.findall(r"[A-Za-z0-9']+", line))
         cjk = len(re.findall(r"[\u4e00-\u9fff]", line))
         if words > rules["max_en_words"] or cjk > rules["max_cjk_chars"]:
-            problems.append({"line": n, "issue": "句子太长，拆成两句", "text": line})
+            # a suggestion, not a safety rule: a one-shot or no-voice format may want a long line on purpose
+            warnings.append({"line": n, "issue": "句子偏长，念起来累，建议拆成两句", "text": line})
         low = line.lower()
         hit = list(dict.fromkeys(w for w in rules["banned"] if w.lower() in low))
         if hit:
@@ -115,12 +120,61 @@ def cmd_lint(a):
         if extra:
             problems.append({"line": n, "issue": f"数字没在 products.md 里: {', '.join(extra)}（不编参数和价格）",
                              "text": line})
+        for msg in director.unit_problems(line, card):
+            problems.append({"line": n, "issue": msg, "text": line})
+        for kind, w in director.risky(line):
+            warnings.append({"line": n, "issue": f"「{w}」属于{kind}：产品卡没写就改掉，写了也要有画面证据",
+                             "text": line, "code": "NEEDS_REVIEW"})
     if not lines:
         problems.append({"line": 0, "issue": "脚本是空的"})
     elif len(lines) > a.max_lines:
-        problems.append({"line": 0, "issue": f"{len(lines)} 句，超过 {a.max_lines} 句，短视频建议精简"})
-    out({"ok": not problems, "lines": len(lines), "problems": problems})
+        warnings.append({"line": 0, "issue": f"{len(lines)} 句，超过 {a.max_lines} 句，短视频建议精简"})
+    out({"ok": not problems, "lines": len(lines), "problems": problems, "warnings": warnings})
     sys.exit(0 if not problems else 1)
+
+
+def cmd_brief_check(a):
+    root = act.library_root(a.library)
+    b, errs, warns = director.check_brief(root, a.brief)
+    sel = (b or {}).get("selected")
+    out({"ok": not errs, "errors": errs, "warnings": warns, "selected": sel, "project": act.project_info(root),
+         "note": "errors 要先改掉才能选稿和出正式版；warnings 里 NEEDS_REVIEW 要编导或用户看一眼再决定"})
+    sys.exit(0 if not errs else 1)
+
+
+def cmd_select(a):
+    """用户选定一个角度：记下是谁选的、为什么，以及当时脚本的摘要。之后脚本再改，选稿就要重新核对。"""
+    root = act.library_root(a.library)
+    path = Path(a.brief)
+    b, errs, warns = director.check_brief(root, path)
+    if b is None:
+        out({"ok": False, "errors": errs}); sys.exit(1)
+    ang = next((x for x in b.get("angles") or [] if x.get("id") == a.angle), None)
+    if not ang:
+        out({"ok": False, "errors": [{"code": "STALE_SELECTION", "say": f"没有角度 {a.angle}，可选："
+                                      + "、".join(x.get("id", "?") for x in b.get("angles") or [])}]}); sys.exit(1)
+    if a.by == "assistant" and not a.why:
+        out({"ok": False, "stop": "替用户代选时要写 --why（用户授权的原话或理由），留作记录"}); sys.exit(2)
+    sp = root / ang.get("script", "")
+    if not ang.get("script") or not sp.is_file():
+        out({"ok": False, "errors": [{"code": "STALE_SELECTION", "say": f"角度 {a.angle} 还没有脚本文件"}]}); sys.exit(1)
+    # the selection must not carry blocking errors of the chosen script (other angles' problems don't matter)
+    b["selected"] = {"angle": a.angle, "by": a.by, "why": a.why or "", "script": ang["script"],
+                     "script_sha256": director.sha256_text(sp), "revision": b.get("revision"), "at": act.now()}
+    tmp = path.with_suffix(".tmp")
+    tmp.write_text(json.dumps(b, ensure_ascii=False, indent=1), encoding="utf-8")
+    _, errs2, warns2 = director.check_brief(root, tmp)
+    if errs2:
+        tmp.unlink()
+        out({"ok": False, "errors": errs2, "warnings": warns2,
+             "note": "选稿前先把 errors 改掉（事实出处、数字单位、脚本和 brief 一致）"}); sys.exit(1)
+    import os
+    os.replace(tmp, path)
+    hist = path.with_name("selections.jsonl")
+    with open(hist, "a", encoding="utf-8") as f:
+        f.write(json.dumps(b["selected"], ensure_ascii=False) + "\n")
+    out({"ok": True, "selected": b["selected"], "warnings": warns2, "project": act.project_info(root),
+         "next": f"给 {ang['script']} 配音：voice.py make \"{sp}\"（先 --dry-run 试配）"})
 
 
 def _library_first(argv):
@@ -140,9 +194,12 @@ def main():
     sub = p.add_subparsers(dest="cmd", required=True)
     sub.add_parser("stock")
     s = sub.add_parser("lint"); s.add_argument("script"); s.add_argument("--max-lines", type=int, default=12)
+    s = sub.add_parser("brief-check", help="检查编导 brief（只读）"); s.add_argument("brief")
+    s = sub.add_parser("select", help="记录用户选中的角度"); s.add_argument("brief"); s.add_argument("angle")
+    s.add_argument("--by", choices=["user", "assistant"], default="user"); s.add_argument("--why", default="")
     a = p.parse_args(_library_first(sys.argv[1:]))
     try:
-        {"stock": cmd_stock, "lint": cmd_lint}[a.cmd](a)
+        {"stock": cmd_stock, "lint": cmd_lint, "brief-check": cmd_brief_check, "select": cmd_select}[a.cmd](a)
     except act.LibraryChoice as e:
         out(act._choice_report(e)); sys.exit(2)
     except act.Stop as e:
