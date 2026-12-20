@@ -62,6 +62,9 @@ echo '{"provider":"elevenlabs","dry_run":false,"lines":[]}' > "$T/work/real/mani
 $V make "$T/work/real.txt" --dry-run --out "$T/work/real" >/dev/null
 grep -q '"dry_run": false' "$T/work/real/manifest.json" && [ -f "$T/work/real-试配/line-01.mp3" ]
 # same plan in two sizes = one finished video; next lists warnings
+# (a 3:4 trial was made above, so since 0.2.2 the 3:4 final needs the user's OK on that trial first)
+if $A render "$T/work/plan.json" --out "$T/work/out-34.mp4" --format 3:4 >/dev/null; then echo "final without OK"; exit 1; fi
+$A approve "$T/work/plan.json" --format 3:4 >/dev/null
 $A render "$T/work/plan.json" --out "$T/work/out-34.mp4" --format 3:4 >/dev/null
 $A next | python3 -c "import json,sys;d=json.load(sys.stdin);assert isinstance(d['warnings'],list),d"
 python3 - "$here/skills/content-library/scripts" "$T" <<'PY'

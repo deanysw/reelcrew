@@ -10,8 +10,9 @@ description: 剪辑师。按校验通过的 plan.json 把镜头、配音、字�
 1. `python3 act.py check plan.json`，必须 `ok: true`。
 2. 先问用户发哪个平台，定画幅。试片：`python3 act.py render plan.json --out 成片/名字-试片.mp4 --no-ledger`（不记用量）。
 3. 抽看开头 3 秒、每次换镜处、结尾：画面和台词是否对得上，字幕是否遮挡产品。
-4. 正式：`python3 act.py render plan.json --out 成片/名字.mp4`，自动记账。
-5. 报告：成片路径、时长、用了哪些镜头。结果里 `missing_lines` 不为 0 时，这是带字卡的样片：把 `shoot_list`（补拍清单）交给用户，补拍入库后改 plan 再出正式版。
+4. 用户看过试片说可以：`python3 act.py approve plan.json`（确认只对这一版有效）。
+5. 正式：`python3 act.py render plan.json --out 成片/名字.mp4`，自动记账。试片之后计划改过、试片被删或被换，会拒绝出正式版、不记账，先出新试片。
+6. 报告：成片路径、时长、用了哪些镜头。结果里 `missing_lines` 不为 0 时，这是带字卡的样片：把 `shoot_list`（补拍清单）交给用户，补拍入库后改 plan 再出正式版。
 
 ## 规则
 - 画幅按发布平台选：TikTok / 抖音 / Reels / Shorts / 视频号用 `9:16`（默认），小红书用 `3:4`，Instagram 信息流 `4:5`，方形 `1:1`，B 站 / YouTube 横屏 `16:9`。写在 plan.json 的 `format`，或命令行 `--format 3:4`。同一份计划换画幅就能出多平台版本。
@@ -19,4 +20,5 @@ description: 剪辑师。按校验通过的 plan.json 把镜头、配音、字�
 - 每个镜头默认最多用 3 次（`config.json` 的 `max_uses`），用满后 `find` 不再推荐，`check` 会拦下。
 - 镜头节奏跟着台词走：一句一个意思，不为了快而快切。
 - plan 里有 `missing` 的句子会出深色字卡占位，不记用量、不算成片。
-- 已存在的成片不会被覆盖，除非加 `--overwrite`。
+- 已存在的成片不会被覆盖，除非加 `--overwrite`（它不算确认）。没出过试片的计划可以直接出正式版；出过试片又要跳过确认，只有用户明确说时才加 `--no-trial`。
+- `check` / `render` 逐句核对台词、配音记录、稿子和音频文件，对不上会在 `mismatches` 里指出第几句。

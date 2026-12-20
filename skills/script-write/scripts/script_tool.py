@@ -53,7 +53,7 @@ def cmd_stock(a):
         for key in ("scenes", "actions"):
             p[key] = [k for k, _ in sorted(p[key].items(), key=lambda x: -x[1])[:8] if k]
         p["thin"] = [u for u, n in p["usage"].items() if n < 3]
-    out({"max_uses": cap, "products": prods,
+    out({"max_uses": cap, "products": prods, "project": act.project_info(root),
          "note": "thin = 可用镜头少于 3 个的用途；写这类句子前想想能不能拍出来"})
 
 
@@ -143,8 +143,10 @@ def main():
     a = p.parse_args(_library_first(sys.argv[1:]))
     try:
         {"stock": cmd_stock, "lint": cmd_lint}[a.cmd](a)
+    except act.LibraryChoice as e:
+        out(act._choice_report(e)); sys.exit(2)
     except act.Stop as e:
-        out({"ok": False, "stop": str(e)}); sys.exit(2)
+        out(act.cm.stop_report(e)); sys.exit(2)
 
 
 if __name__ == "__main__":

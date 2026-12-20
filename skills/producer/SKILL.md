@@ -10,7 +10,8 @@ description: 制片（ReelCrew 总入口）。用户第一次用、不知道从�
 
 ## 每次开工先做这件事
 运行 `python3 act.py next`，它会返回：
-- `stage`：现在卡在哪一步（setup / init / products / footage / split / tag / script / voice / match / edit / done）
+- `stage`：现在卡在哪一步（setup / init / products / footage / split / tag / script / voice / match / fix_plan / edit / reshoot / final / done；选库有问题时是 library_conflict / pick_library）
+- `project`：这次处理的是哪个库（路径、产品、怎么选中的）。**跟用户说话前先核对它是不是用户正在做的项目**
 - `say`：可以直接转述给用户的一句话
 - `ask`：需要用户回答的一个问题（没有就不用问）
 - `do` / `skill`：接下来该跑的命令或该叫的岗位
@@ -24,6 +25,9 @@ description: 制片（ReelCrew 总入口）。用户第一次用、不知道从�
 1. **每做完一步都跑一次 `act.py next`。** 不靠记忆判断进度。
 2. **`warnings` 不为空，先把它告诉用户**，再说下一步。`render_not_booked` 要先按 `do` 重跑，补上登记。
 3. **命令出错时**，返回里有 `explain`（发生了什么）、`fix`（怎么修）、`ask_user`（要问用户的）。能按 `fix` 自己修就修，修完再告诉用户；只有 `ask_user` 里的问题才去问用户。
+4. **在素材文件夹里运行命令。** 用户同时有好几个库时，先 cd 进他说的那个库。返回 `library_conflict` / `pick_library` 时，把两边（或候选）念给用户，问他这次做哪个；**不要自己加 `--confirm-library`**。
+5. **正式版只认当前版本的试片。** `stage: final` 且有 `ask` 时，请用户看试片，他说可以，再运行 `act.py approve <plan>`，然后出正式版。不要拿旧试片请他确认，也不要用 `--overwrite` 或 `--no-trial` 绕过；只有用户明确说「不看试片直接出」才用 `--no-trial`。
+6. **`fix_plan`（台词和配音对不上）**：按 `mismatches` 逐句说清是哪句、哪边变了。要重配的先问用户，付费配音更要先说要花多少字符。
 
 ## 东西放在哪
 | 什么 | 放哪（都在素材文件夹里） |
