@@ -32,7 +32,7 @@ from clipmind import (Stop, Lock, now, load, save, library_root, data_dir, index
                       products_of, uses_of, need_ffmpeg, duration, USAGE, RISK)
 
 cm.PROG = "act.py"  # ClipMind's hints name the command the user actually runs
-VERSION = "0.3.2"
+VERSION = "0.4.0"
 SCHEMA = cm.SCHEMA
 CONF_DIR = Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config")) / "reelcrew"
 
@@ -723,6 +723,174 @@ def srt_time(t):
     return f"{ms//3600000:02d}:{ms//60000%60:02d}:{ms//1000%60:02d},{ms%1000:03d}"
 
 
+# ---------- output archive: what each rendered file was made of (0.4.0) ----------
+# .clipmind/outputs/<first 12 of the video's sha256>/ holds, frozen at render time: manifest.json, the plan, the
+# voice manifest, the script text, the director brief and its selection, and timeline.json (the real cut points).
+# Named by the video's own content, so re-cutting B over A's file name never touches A's archive. Small text files only.
+TIMELINE_SCHEMA = "reelcrew/timeline-1"
+OUTPUT_SCHEMA = "reelcrew/output-1"
+
+
+def seg_record(n, line, kind, t_in, t_out, **kw):
+    """One piece of the finished video. Defaults = what render does today: hard cut, normal speed, centred fill."""
+    rec = {"n": n, "line": line, "kind": kind, "t_in": round(t_in, 4), "t_out": round(t_out, 4)}
+    rec.update(kw)
+    rec.update(speed=1.0, crop={"x": 0.5, "y": 0.5, "zoom": 1.0}, motion=None, transition={"in": None, "out": None})
+    return rec
+
+
+def line_record(i, ln, t, dur, voice, audio_sums):
+    rec = {"n": i, "text": ln.get("text", ""), "caption": ln.get("caption"), "t_in": round(t, 4),
+           "t_out": round(t + dur, 4), "audio": None, "audio_sha256": None}
+    if voice and i < len(voice.get("lines") or []):
+        f = voice["dir"] / voice["lines"][i]["file"]
+        rec.update(audio=f.name, audio_sha256=audio_sums.get(str(f)))
+    return rec
+
+
+def _copy_in(src, dst, files):
+    try:
+        data = Path(src).read_bytes()
+    except OSError:
+        return None
+    dst.write_bytes(data)
+    h = hashlib.sha256(data).hexdigest()
+    files[dst.name] = h
+    return h
+
+
+def _brief_for(root, task):
+    if not task:
+        return None, None
+    bp = data_dir(root) / "director" / task / "brief.json"
+    return (bp, json.loads(bp.read_text(encoding="utf-8"))) if bp.is_file() else (None, None)
+
+
+def write_archive(root, dst, vsum, kind, pid, task, ver, parts, plan_path, voice, approved, size, fps, seconds, timeline):
+    """Freeze everything this output was made of. Never fails the render: a problem is reported, not raised."""
+    try:
+        d = data_dir(root) / "outputs" / vsum[:12]
+        d.mkdir(parents=True, exist_ok=True)
+        files = {}
+        _copy_in(plan_path, d / "plan.json", files)
+        script = None
+        if voice:
+            _copy_in(voice["dir"] / "manifest.json", d / "voice-manifest.json", files)
+            sp = Path(voice.get("script") or "")
+            if voice.get("script") and sp.is_file():
+                script = {"path": str(sp), "sha256": _copy_in(sp, d / "script.txt", files)}
+        bp, brief = _brief_for(root, task)
+        brief_info = None
+        if brief:
+            _copy_in(bp, d / "brief.json", files)
+            sel = brief.get("selected") or {}
+            brief_info = {"task": task, "revision": brief.get("revision"), "selected": sel or None,
+                          "script_matches_selection": bool(script and sel.get("script_sha256") == script["sha256"])}
+        plan, base = timeline.pop("plan"), timeline.pop("base")
+        bgm = None
+        if plan.get("bgm"):
+            b = (base / plan["bgm"]).resolve()
+            bgm = {"file": plan["bgm"], "sha256": sha256_file(b) if b.is_file() else None,
+                   "volume": plan.get("bgm_volume", 0.12 if voice else 0.5), "ducking": None}
+        tl = {"schema": TIMELINE_SCHEMA,
+              "video": {"sha256": vsum, "size": f"{size[0]}x{size[1]}", "fps": fps, "seconds": round(seconds, 3)},
+              "template": None, "lines": timeline["lines"], "segments": timeline["segments"], "overlays": [],
+              "audio": {"voice": [{"n": x["n"], "file": x["audio"], "sha256": x["audio_sha256"]}
+                                  for x in timeline["lines"] if x.get("audio")],
+                        "gap": float(plan.get("gap", 0.15)) if voice else None, "bgm": bgm, "sfx": []},
+              "captions": {"on": timeline["captions_on"], "style": timeline.get("caption_style")}}
+        (d / "timeline.json").write_text(json.dumps(tl, ensure_ascii=False, indent=1), encoding="utf-8")
+        files["timeline.json"] = sha256_file(d / "timeline.json")
+        man = {"schema": OUTPUT_SCHEMA, "video": str(dst), "sha256": vsum, "kind": kind, "plan_id": pid, "task": task,
+               "plan_file": str(Path(plan_path).resolve()), "version": ver, "parts": parts,
+               "size": f"{size[0]}x{size[1]}", "fps": fps, "seconds": round(seconds, 3), "approved": approved,
+               "brief": brief_info, "script": script, "voice_provider": (voice or {}).get("provider"),
+               "reelcrew": VERSION, "clipmind": cm.VERSION, "at": now(), "files": files}
+        mf = d / "manifest.json"
+        if mf.is_file():  # same bytes rendered again (another name or a re-run): keep the first time, add this one
+            old = json.loads(mf.read_text(encoding="utf-8"))
+            man["first_at"] = old.get("first_at") or old.get("at")
+            man["also_written_as"] = sorted(set((old.get("also_written_as") or []) + [old.get("video")]) - {str(dst)})
+        mf.write_text(json.dumps(man, ensure_ascii=False, indent=1), encoding="utf-8")
+        return str(d)
+    except (OSError, ValueError, KeyError, TypeError) as e:
+        return f"没能写成片档案：{type(e).__name__}: {e}（成片本身没问题）"
+
+
+def _find_archive(root, key):
+    """key = a video file (hashed) or a sha256 prefix (>= 8 characters). -> (sha256 or None, archive dir or None)."""
+    p = Path(key).expanduser()
+    if p.is_file():
+        sha = sha256_file(p)
+    elif re.fullmatch(r"[0-9a-f]{8,64}", key or ""):
+        sha = key
+    else:
+        raise Stop(f"找不到文件 {key}，也不是一段文件摘要（sha256）。", fix="给成片文件的路径，或 trace 输出里的 sha256")
+    outs = data_dir(root) / "outputs"
+    hits = [d for d in outs.glob(sha[:12] + "*")] if outs.is_dir() else []
+    if len(sha) < 12:
+        hits = [d for d in (outs.iterdir() if outs.is_dir() else []) if d.name.startswith(sha)]
+    if len(hits) == 1 and (hits[0] / "manifest.json").is_file():
+        man = json.loads((hits[0] / "manifest.json").read_text(encoding="utf-8"))
+        if len(sha) < 64 or man.get("sha256") == sha:
+            return man.get("sha256"), hits[0]
+    return (sha if len(sha) == 64 else None), None
+
+
+def cmd_trace(a):
+    """只读：这条成片当时是怎么做出来的。按文件内容（sha256）查，不看文件名。"""
+    root = library_root(a.library)
+    sha, d = _find_archive(root, a.video)
+    if not d:
+        led = load(data_dir(root) / "ledger.json", {})
+        recs = [r for r in (led.get("finals") or []) + (led.get("finals_history") or []) + (led.get("trial_history") or [])
+                if isinstance(r, dict) and sha and r.get("sha256") == sha]
+        if recs:
+            r = recs[-1]
+            return out({"ok": True, "level": "ledger_only", "sha256": sha, "plan_id": r.get("plan"), "version": r.get("version"),
+                        "at": r.get("at"), "project": project_info(root),
+                        "say": "这条是 0.4.0 之前出的：只记了它属于哪份计划、哪个版本、什么时候出的。"
+                               "当时的稿子、镜头切点没有存档，不能还原；现在的计划和稿子可能已经改过，不能拿来代替。"})
+        return out({"ok": False, "level": "unknown", "sha256": sha, "project": project_info(root),
+                    "say": "这个素材库里没有这条视频的记录。可能是别的库出的，也可能出片后又被别的软件剪过或转码过"
+                           "（文件内容变了，摘要就对不上）。这种情况下只能当作外部视频，不能用当时的时间线去对照。"})
+    man = json.loads((d / "manifest.json").read_text(encoding="utf-8"))
+    tl = load(d / "timeline.json", {})
+    # what is still the same today, and what changed since
+    now_state = {}
+    pf = Path(man.get("plan_file") or "")
+    if pf.is_file():
+        now_state["plan_file_same"] = (d / "plan.json").is_file() and sha256_file(pf) == (man.get("files") or {}).get("plan.json")
+    else:
+        now_state["plan_file_same"] = None
+    sc = man.get("script") or {}
+    if sc.get("path"):
+        sp = Path(sc["path"])
+        now_state["script_same"] = sp.is_file() and sha256_file(sp) == sc.get("sha256")
+    bi = man.get("brief") or {}
+    if bi.get("task"):
+        _, b_now = _brief_for(root, bi["task"])
+        now_state["brief_revision_now"] = (b_now or {}).get("revision")
+    lines = []
+    for ln in tl.get("lines") or []:
+        segs = [x for x in tl.get("segments") or [] if x.get("line") == ln["n"]]
+        lines.append({"n": ln["n"] + 1, "from": ln["t_in"], "to": ln["t_out"], "text": ln["text"],
+                      "shots": [{"shot": x.get("shot"), "source": x.get("source"), "source_from": x.get("src_in"),
+                                 "source_seconds": x.get("src_take"), "freeze": x.get("freeze"), "on_screen": [x["t_in"], x["t_out"]]}
+                                if x["kind"] == "shot" else {"missing": x.get("missing"), "on_screen": [x["t_in"], x["t_out"]]}
+                                for x in segs]})
+    changed = [k for k, v in (("计划", now_state.get("plan_file_same")), ("稿子", now_state.get("script_same"))) if v is False]
+    if bi.get("revision") is not None and now_state.get("brief_revision_now") not in (None, bi.get("revision")):
+        changed.append("编导单")
+    out({"ok": True, "level": "archive", "sha256": man["sha256"], "archive": str(d), "kind": man.get("kind"),
+         "made_at": man.get("first_at") or man.get("at"), "plan_id": man.get("plan_id"), "task": man.get("task"),
+         "version": man.get("version"), "size": man.get("size"), "seconds": man.get("seconds"),
+         "approved": man.get("approved"), "brief": bi or None, "script_lines": [x["text"] for x in tl.get("lines") or []],
+         "lines": lines, "changed_since": changed, "project": project_info(root),
+         "say": ("找到了这条成片的档案：当时的计划、稿子、配音清单、编导单和真实切点都在 " + str(d) + "。")
+                + (f"之后{'、'.join(changed)}改过，以档案里的为准。" if changed else "")})
+
+
 def cmd_render(a):
     need_ffmpeg()
     root = library_root(a.library)
@@ -784,6 +952,7 @@ def cmd_render(a):
     with tempfile.TemporaryDirectory() as td:
         td = Path(td)
         parts, cues, audios, gaps, t = [], [], [], [], 0.0
+        segs, tl_lines = [], []   # the real timeline, written to the output archive (timeline-1)
         font_warning, family = None, None
         for i, ln in enumerate(plan["lines"]):
             if voice:
@@ -805,6 +974,9 @@ def cmd_render(a):
                 parts.append(part)
                 gaps.append({"line": i, "text": ln.get("text", ""), "missing": miss})
                 cues.append((t, t + dur, f"【待补拍】{miss}"))
+                segs.append(seg_record(len(segs), i, "placeholder", round(t * FPS) / FPS, round((t + dur) * FPS) / FPS,
+                                       missing=miss))
+                tl_lines.append(line_record(i, ln, t, dur, voice, audio_sums))
                 t += dur
                 continue
             secs, _ = shot_seconds(ln, dur)
@@ -815,9 +987,15 @@ def cmd_render(a):
                 start, end = shot_window(s, cin, cout)
                 # cut on whole frames of the shared timeline, so cuts don't drift line after line
                 each = (round((tt + sec) * FPS) - round(tt * FPS)) / FPS
+                t_in = round(tt * FPS) / FPS
                 tt += sec
                 take = min(each, end - start)
                 tpad = each - take
+                segs.append(seg_record(len(segs), i, "shot", t_in, round(t_in + each, 4), shot=sid, source=s["source"],
+                                       source_sha256=(idx.get("sources", {}).get(s["source"]) or {}).get("sha256")
+                                       or s.get("source_sha256"),
+                                       src_in=round(start, 3), src_take=round(take, 3),
+                                       freeze=round(tpad, 3) if tpad > 0.01 else 0.0))
                 part = td / f"p{i:03d}_{j:02d}.mp4"
                 f = vf + (f",tpad=stop_mode=clone:stop_duration={tpad:.3f}" if tpad > 0.01 else "")
                 # -t must be an input option: as an output option it would cut off the freeze padding
@@ -827,6 +1005,7 @@ def cmd_render(a):
                                check=True, timeout=600)
                 parts.append(part)
             cues.append((t, t + dur, ln.get("caption", ln.get("text", ""))))
+            tl_lines.append(line_record(i, ln, t, dur, voice, audio_sums))
             t += dur
         lst = td / "list.txt"
         lst.write_text("".join(f"file '{p}'\n" for p in parts), encoding="utf-8")
@@ -938,10 +1117,18 @@ def cmd_render(a):
                      "approved": approved_by, "at": now()}
             vids = [x if isinstance(x, str) else x.get("video") for x in finals]
             if str(dst.resolve()) in vids:
-                finals[vids.index(str(dst.resolve()))] = entry   # same file rendered again: one entry, not two
+                k = vids.index(str(dst.resolve()))
+                if isinstance(finals[k], dict) and finals[k].get("sha256") != vsum:
+                    # same path, different video (re-cut B over A): keep A's record so A can still be traced
+                    led.setdefault("finals_history", []).append(finals[k] | {"replaced_at": now()})
+                finals[k] = entry   # same file rendered again: one entry, not two
             else:
                 finals.append(entry)
         save(data_dir(root) / "ledger.json", led)
+    archive = write_archive(root, dst, vsum, "final" if final_cut else ("sample" if gaps else "trial"), pid, task, ver,
+                            ver_parts, a.plan, voice, approved_by, (W, H), FPS, final,
+                            timeline={"segments": segs, "lines": tl_lines, "captions_on": captions_on(plan),
+                                      "caption_style": plan.get("caption_style"), "plan": plan, "base": base})
     pending.unlink(missing_ok=True)
     out({"ok": True, "video": str(dst), "seconds": round(final, 2), "size": f"{W}x{H}@{FPS}",
          "version": ver, "project": project_info(root),
@@ -952,6 +1139,7 @@ def cmd_render(a):
          "font": family if captions_on(plan) and cues else None,
          "captions": captions_on(plan),
          "warnings": [w["say"] for w in plan_warns] + [w for w in [font_warning] if w],
+         "archive": archive,
          "ledger": "已记账" if final_cut else ("未记账（有缺镜头，这是样片）" if gaps else "未记账（--no-ledger 试片）")})
 
 
@@ -1320,7 +1508,7 @@ def main(argv=None):
     if "--confirm-library" in argv:
         argv = [x for x in argv if x != "--confirm-library"]
         _CONFIRMED["yes"] = True
-    if cmd not in ("check", "render", "doctor", "next", "approve"):
+    if cmd not in ("check", "render", "doctor", "next", "approve", "trace"):
         if cmd == "init":
             # ReelCrew's product card also carries selling points and specs for the 编导
             try:
@@ -1359,6 +1547,8 @@ def main(argv=None):
                    help="用户明确说不看试片、直接出正式版时才用（会记在成片记录里）")
     s = sub.add_parser("check"); s.add_argument("plan")
     s.add_argument("--format"); s.add_argument("--fps", type=int)
+    s = sub.add_parser("trace", help="只读：按成片文件（或 sha256）查它当时用的计划、稿子、编导单和真实切点")
+    s.add_argument("video")
     s = sub.add_parser("approve", help="用户看过当前版本的试片、同意出正式版")
     s.add_argument("plan"); s.add_argument("--by", default=""); s.add_argument("--format"); s.add_argument("--fps", type=int)
     a = p.parse_args(argv)
