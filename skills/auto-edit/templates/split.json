@@ -1,0 +1,15 @@
+{
+  "name": "分屏对比风",
+  "version": "1",
+  "for": "要比较的时候：用之前 / 用之后、两种产品、两种用法。给有两个镜头的句子写上 labels（比如 [\"Before\", \"After\"]），这两个镜头会上下同时出现。只有一个镜头的句子照常全屏。",
+  "look_like": "对比句上下分屏，每半屏左上角白底小标签；其他句全屏；开头白字黑边标题 3 秒；轻微高对比。",
+  "plan": {
+    "hook_title": {"seconds": 3.0, "style": "outline", "position": "middle"},
+    "layout": "split",
+    "look": "punchy",
+    "fit": "slow",
+    "bgm_duck": true,
+    "sfx": [{"on": "lines", "sound": "click", "volume": 0.4}]
+  },
+  "roles": {}
+}

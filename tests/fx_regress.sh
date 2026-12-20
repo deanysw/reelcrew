@@ -127,14 +127,42 @@ pass "FX-9 bad motion / fit / sfx values are refused by check"
 python3 - "$L/脚本/tpl.json" "$S0" "$S1" "$S2" <<'PY2'
 import json,sys
 out,a,b,c=sys.argv[1:]
-json.dump({"title":"tpl","template":"deal","hook_title":"50% off today","motion":"none","bgm":"../bgm.wav",
- "lines":[{"text":"Price drop","seconds":3,"role":"hook","shots":[a]},{"text":"Now 20 dollars","seconds":2,"role":"deal","shots":[b]},
+json.dump({"title":"tpl","template":"pop","hook_title":"50% off today","caption_color":"00FF00","bgm":"../bgm.wav",
+ "lines":[{"text":"Price drop on the tiny charger.","seconds":3,"role":"hook","shots":[a]},{"text":"Now twenty dollars","seconds":2,"role":"proof","shots":[b]},
           {"text":"Tap the link","seconds":2,"role":"cta","shots":[c]}]},open(out,"w"),ensure_ascii=False)
 PY2
 render tpl
 python3 -c "import json;print(json.dumps(json.load(open('$(tl tpl)'))))" | expect "FX-10" \
-  "d['template']=={'id':'deal','version':'1'} and d['overlays'][0]['text']=='50% off today' and d['overlays'][0]['t_out']==4.0 and d['overlays'][0]['style']['look']=='box' and d['segments'][0]['motion'] is None and d['segments'][1]['motion_type']=='punch' and d['segments'][2]['motion_type']=='push' and sorted(x['file'] for x in d['audio']['sfx'])==['builtin:ding','builtin:pop'] and abs(d['segments'][0]['speed']-1.0)<1e-6"
+  "d['template']=={'id':'pop','version':'1'} and d['overlays'][0]['text']=='50% off today' and d['overlays'][0]['t_out']==3.0 and any(o['type']=='caption_style' and o['style']['mode']=='pop' and o['style']['color']=='00FF00' for o in d['overlays']) and d['segments'][1]['motion_type']=='punch' and d['segments'][0]['motion'] is None and [x['file'] for x in d['audio']['sfx']]==['builtin:pop']"
+band "$L/成片/tpl.mp4" 1 >/dev/null
+lo(){ ffmpeg -v error -ss "$2" -i "$1" -frames:v 1 -vf "crop=iw:ih*0.1:0:ih*0.61,signalstats,metadata=print:key=lavfi.signalstats.YMAX:file=-" -f null - | sed -n "s/.*YMAX=//p" | head -1; }
+python3 -c "assert $(lo "$L/成片/tpl.mp4" 4) >= 230 and $(lo "$L/成片/base.mp4" 4) < 200" || fail "FX-10 pop captions not drawn in the lower middle"
 plan nope '{"template":"nope"}'
 act check "$L/脚本/nope.json" | expect "FX-10b" "not d['ok'] and any('找不到模板' in p for p in d['problems'])"
-pass "FX-10 template deal: title text from the plan, box style and 4 s from the template, punch + ding on the deal line, push on the call to action, plan's motion none kept; unknown template refused"
+pass "FX-10 template pop: big word-by-word captions in the lower middle, title text from the plan, caption colour overridden by the plan, punch on the proof line; unknown template refused"
+
+# ---- FX-11 beat: picture pulses inside a long shot, flash + whoosh on lines, punchy look recorded ----
+plan beat '{"template":"beat","hook_title":"Watch this"}'; render beat
+python3 -c "import json;print(json.dumps(json.load(open('$(tl beat)'))))" | expect "FX-11" \
+  "len(d['segments'][0].get('pulse') or [])>=3 and {p['zoom'] for p in d['segments'][0]['pulse']}=={1.0,1.12} and d['segments'][1]['transition']['in']['type']=='flash' and any(o['type']=='look' and o['style']['look']=='punchy' for o in d['overlays']) and sorted(x['file'] for x in d['audio']['sfx'])==['builtin:pop','builtin:whoosh']"
+pass "FX-11 template beat: the 5 s shot pulses 1.0/1.12 on the beat, flash + whoosh on line 2, punchy look"
+
+# ---- FX-12 clean: slow push, soft dip on every cut, warm look, thin title at the bottom ----
+plan clean '{"template":"clean","hook_title":"A calmer desk"}'; render clean
+python3 -c "import json;print(json.dumps(json.load(open('$(tl clean)'))))" | expect "FX-12" \
+  "all(s['motion_type']=='push' for s in d['segments']) and [s['transition']['in'] and s['transition']['in']['type'] for s in d['segments']]==[None,'dip','dip'] and d['overlays'][0]['style']['look']=='thin' and d['overlays'][0]['style']['position']=='bottom' and d['audio']['sfx']==[]"
+pass "FX-12 template clean: push on every shot, soft dip on both cuts, warm look, thin title at the bottom, no sound effects"
+
+# ---- FX-13 split: a line with two shots plays them top and bottom with labels ----
+python3 - "$L/脚本/split.json" "$S0" "$S1" "$S2" <<'PY2'
+import json,sys
+out,a,b,c=sys.argv[1:]
+json.dump({"title":"split","template":"split","hook_title":"Before and after","bgm":"../bgm.wav",
+ "lines":[{"text":"Messy cables","seconds":3,"shots":[a]},{"text":"Old way, new way","seconds":3,"labels":["Before","After"],"shots":[b,c]}]},
+ open(out,"w"),ensure_ascii=False)
+PY2
+render split
+python3 -c "import json;print(json.dumps(json.load(open('$(tl split)'))))" | expect "FX-13" \
+  "[s.get('layout',{}).get('cell') for s in d['segments']]==[None,'top','bottom'] and d['segments'][1]['t_in']==d['segments'][2]['t_in'] and d['segments'][2]['layout']['label']=='After' and abs(d['video']['seconds']-6.0)<0.1"
+pass "FX-13 template split: line 2 shows both shots at once, top/bottom with Before/After labels; length unchanged"
 echo "fx regression passed"

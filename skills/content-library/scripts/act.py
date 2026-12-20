@@ -960,14 +960,28 @@ def cmd_render(a):
         parts, cues, audios, gaps, t = [], [], [], [], 0.0
         segs, tl_lines = [], []   # the real timeline, written to the output archive (timeline-1)
         font_warning, family = None, None
+        speech = []               # 0.5.0: how long each line is actually spoken (word-by-word captions)
+        pulse_iv, pulse_phase = None, None
+        if plan.get("pulse") == "beat" and plan.get("bgm"):
+            pulse_iv, pulse_phase = fx.bgm_beat((base / plan["bgm"]).resolve())
+            while pulse_iv and pulse_iv < 0.8:
+                pulse_iv *= 2
+        if plan.get("pulse") and not pulse_iv:
+            pulse_iv = float(plan["pulse"]) if isinstance(plan["pulse"], (int, float)) and not isinstance(plan["pulse"], bool) else 1.0
+            pulse_phase = 0.0
+        split_font = None
+        if plan.get("layout") == "split":
+            split_font = caption_font(plan)[0] or fx.title_font("Before", None)
         for i, ln in enumerate(plan["lines"]):
             if voice:
                 vl = voice["lines"][i]
                 audio = voice["dir"] / vl["file"]
                 dur = duration(audio) + float(plan.get("gap", 0.15))
                 audios.append((audio, dur))
+                speech.append(dur - float(plan.get("gap", 0.15)))
             else:
                 dur = float(ln["seconds"])
+                speech.append(dur)
             miss = missing_of(ln)
             if miss:
                 # 缺镜头：先出一张深色字卡占位，字幕标出缺什么，成片能看节奏，补拍后换掉
@@ -985,6 +999,43 @@ def cmd_render(a):
                 tl_lines.append(line_record(i, ln, t, dur, voice, audio_sums))
                 t += dur
                 continue
+            if plan.get("layout") == "split" and len(ln["shots"]) >= 2:
+                # 0.5.0 split screen: the line's first two shots play together, top and bottom, for the whole line
+                each = (round((t + dur) * FPS) - round(t * FPS)) / FPS
+                t_in = round(t * FPS) / FPS
+                halves = []
+                labels = ln.get("labels") or []
+                for j, ref in enumerate(ln["shots"][:2]):
+                    sid, cin, cout = shot_ref(ref)
+                    s = idx["shots"][sid]
+                    start, end = shot_window(s, cin, cout)
+                    spd = fx.shot_plan(dict(plan, fit="slow"), ref, each, end - start, j == 0, i, ln)
+                    half = td / f"p{i:03d}_h{j}.mp4"
+                    f = fx.split_vf(W, H, FPS, labels[j] if j < len(labels) else None, split_font, j == 0)
+                    if spd["speed"] != 1.0:
+                        f = f"setpts=(PTS-STARTPTS)/{spd['speed']}," + f
+                    if spd["freeze"] > 0.01:
+                        f += f",tpad=stop_mode=clone:stop_duration={spd['freeze']:.3f}"
+                    subprocess.run(["ffmpeg", "-nostdin", "-v", "error", "-y", "-ss", f"{start:.3f}", "-t", f"{spd['take']:.3f}",
+                                    "-i", str(root / s["source"]), "-an", "-vf", f, "-c:v", "libx264", "-preset", "veryfast",
+                                    "-crf", "18", str(half)], check=True, timeout=600)
+                    halves.append(half)
+                    segs.append(seg_record(len(segs), i, "shot", t_in, round(t_in + each, 4), shot=sid, source=s["source"],
+                                           source_sha256=(idx.get("sources", {}).get(s["source"]) or {}).get("sha256")
+                                           or s.get("source_sha256"), src_in=round(start, 3), src_take=round(spd["take"], 3),
+                                           freeze=round(spd["freeze"], 3) if spd["freeze"] > 0.01 else 0.0,
+                                           speed=spd["speed"], layout={"cell": "top" if j == 0 else "bottom",
+                                                                       "label": labels[j] if j < len(labels) else None}))
+                part = td / f"p{i:03d}_00.mp4"
+                subprocess.run(["ffmpeg", "-nostdin", "-v", "error", "-y", "-i", str(halves[0]), "-i", str(halves[1]),
+                                "-filter_complex", f"[0:v][1:v]vstack=inputs=2,scale={W}:{H},setsar=1,format=yuv420p[v]",
+                                "-map", "[v]", "-t", f"{each:.4f}", "-c:v", "libx264", "-preset", "veryfast", "-crf", "18",
+                                str(part)], check=True, timeout=600)
+                parts.append(part)
+                cues.append((t, t + dur, ln.get("caption", ln.get("text", ""))))
+                tl_lines.append(line_record(i, ln, t, dur, voice, audio_sums))
+                t += dur
+                continue
             secs, _ = shot_seconds(ln, dur)
             tt = t
             for j, (ref, sec) in enumerate(zip(ln["shots"], secs)):
@@ -997,6 +1048,8 @@ def cmd_render(a):
                 tt += sec
                 spd = fx.shot_plan(plan, ref, each, end - start, j == 0, i, ln)
                 take, tpad = spd["take"], spd["freeze"]
+                if pulse_iv and not spd["motion"]:
+                    spd["pulse"] = fx.pulse_cuts(t_in, each, pulse_iv, pulse_phase)
                 segs.append(seg_record(len(segs), i, "shot", t_in, round(t_in + each, 4), shot=sid, source=s["source"],
                                        source_sha256=(idx.get("sources", {}).get(s["source"]) or {}).get("sha256")
                                        or s.get("source_sha256"),
@@ -1007,6 +1060,9 @@ def cmd_render(a):
                                        transition={"in": spd["transition_in"], "out": None}))
                 if spd["motion"]:
                     segs[-1]["motion_type"] = spd["motion"]["type"]
+                if len(spd.get("pulse") or []) > 1:
+                    segs[-1]["pulse"] = [{"t_in": round(t_in + o, 4), "t_out": round(t_in + o + L, 4), "zoom": z}
+                                         for o, L, z in spd["pulse"]]
                 part = td / f"p{i:03d}_{j:02d}.mp4"
                 f = fx.shot_vf(spd, W, H, FPS, each)
                 # -t must be an input option: as an output option it would cut off the freeze padding
@@ -1069,7 +1125,8 @@ def cmd_render(a):
         elif bgm:
             filt = ["-filter_complex", f"[1:a]volume={plan.get('bgm_volume', 0.5)}[aout]", "-map", "0:v", "-map", "[aout]"]
         vfin = []
-        if not captions_on(plan):  # 默认不加字幕（0.3.1 起）；缺镜头的字卡说明照常显示
+        pop_mode = captions_on(plan) and plan.get("caption_mode") == "pop"
+        if not captions_on(plan) or pop_mode:  # 默认不加字幕（0.3.1 起）；缺镜头的字卡说明照常显示；pop 字幕另画
             cues = [c for c in cues if c[2].startswith("【待补拍】")]
         if any(c[2] for c in cues):
             srt = td / "captions.srt"
@@ -1094,26 +1151,51 @@ def cmd_render(a):
             vfin = ["-vf", f"subtitles='{esc(srt)}':force_style='{style}'{extra_font}"]
         # 0.5.0 effects drawn over the joined video: flash on cuts, a big title at the start
         overlays, extra_vf = [], []
-        flashes = [x["t_in"] for x in segs if (x.get("transition") or {}).get("in")]
+        def _tin(x):
+            return ((x.get("transition") or {}).get("in") or {}).get("type")
         for k, x in enumerate(segs):
-            if (x.get("transition") or {}).get("in") and k > 0:
+            if _tin(x) and k > 0:
                 segs[k - 1]["transition"] = dict(segs[k - 1]["transition"], out=x["transition"]["in"])
-        extra_vf += fx.flash_filters([t_ for t_ in flashes if t_ > 0.01], FPS)
+        extra_vf += fx.flash_filters(sorted({x["t_in"] for x in segs if _tin(x) == "flash" and x["t_in"] > 0.01}), FPS)
+        extra_vf += fx.dip_filters(sorted({x["t_in"] for x in segs if _tin(x) == "dip" and x["t_in"] > 0.01}), FPS)
         title_warning = None
         if plan.get("hook_title"):
             tfont, _fam = caption_font(plan)
             tfont = tfont or fx.title_font(str(plan["hook_title"].get("text", "")), None)
             if tfont:
-                tf_, trec = fx.title_filter(plan["hook_title"], W, H, tfont, td)
+                tf_, trec = fx.title_filter(plan["hook_title"], W, H, tfont, td, regular=caption_font(plan)[0])
                 extra_vf.append(tf_)
                 overlays.append(trec)
             else:
                 title_warning = "没找到可用字体，开头大字没加上。在 plan 里写 caption_font 和 caption_fontfile 指定一个"
-        if extra_vf:
-            if vfin:
-                vfin = ["-vf", vfin[1] + "," + ",".join(extra_vf)]
-            else:
-                vfin = ["-vf", ",".join(extra_vf)]
+        if pop_mode:  # 0.5.0 big word-by-word captions
+            pfont, pfam = caption_font(plan)
+            pdir = td / "popfonts"
+            pdir.mkdir()
+            if pfont:
+                shutil.copyfile(pfont, pdir / ("pop" + Path(pfont).suffix))
+            bold = fx.title_font("A", None)
+            if bold and not any(ord(c) > 0x2E80 for c in "".join(str(x.get("caption") or x.get("text") or "") for x in plan["lines"])):
+                shutil.copyfile(bold, pdir / ("popb" + Path(bold).suffix))
+                pfam = subprocess.run(["fc-scan", "--format", "%{family[0]}", bold], capture_output=True, text=True).stdout.strip() \
+                    if shutil.which("fc-scan") else ("Arial" if "Arial" in bold else "DejaVu Sans")
+            ass = td / "pop.ass"
+            ass.write_text(fx.pop_ass([(tl_lines[k]["t_in"], speech[k], str(ln.get("caption") or ln.get("text") or ""))
+                                       for k, ln in enumerate(plan["lines"]) if not missing_of(ln)],
+                                      W, H, pfam, plan.get("caption_color") or "00D7FF"), encoding="utf-8")
+            def _e(x):
+                return str(x).replace("\\", "/").replace(":", "\\:").replace("'", "\\'")
+            extra_vf.append(f"subtitles='{_e(ass)}':fontsdir='{_e(pdir)}'")
+            overlays.append({"type": "caption_style", "t_in": 0.0, "t_out": round(t, 3), "text": None,
+                             "style": {"mode": "pop", "color": plan.get("caption_color") or "00D7FF", "words_per_chunk": 3,
+                                       "position": "lower-middle", "timing": "estimated from line audio length"},
+                             "segment": None})
+        grade = fx.grade_filter(plan)
+        if grade:
+            overlays.append({"type": "look", "t_in": 0.0, "t_out": round(t, 3), "text": None,
+                             "style": {"look": plan["look"], "filter": grade}, "segment": None})
+        chain = ([grade] if grade else []) + ([vfin[1]] if vfin else []) + extra_vf
+        vfin = ["-vf", ",".join(chain)] if chain else []
         cmd = ["ffmpeg", "-nostdin", "-v", "error", "-y", "-i", str(video)] + inputs + filt
         if not filt:
             cmd += ["-map", "0:v"]

@@ -1,0 +1,17 @@
+{
+  "name": "快节奏卡点风",
+  "version": "1",
+  "for": "想要有冲劲、有节奏感的片子：画面跟着背景音乐的节拍一放一收，每句开头闪白加「嗖」一声，颜色更饱和。背景音乐鼓点越清楚效果越好。",
+  "look_like": "高饱和高对比；画面随节拍放大 12% 再还原；每句开头闪白 + 嗖声；开头白底黑字标题 2.5 秒。",
+  "plan": {
+    "hook_title": {"seconds": 2.5, "style": "box", "position": "top"},
+    "pulse": "beat",
+    "transition": "flash-lines",
+    "look": "punchy",
+    "fit": "slow",
+    "bgm_duck": true,
+    "bgm_volume": 0.18,
+    "sfx": [{"on": "lines", "sound": "whoosh", "volume": 0.45}, {"on": "title", "sound": "pop", "volume": 0.5}]
+  },
+  "roles": {}
+}

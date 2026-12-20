@@ -1,0 +1,16 @@
+{
+  "name": "大字幕风",
+  "version": "1",
+  "for": "讲解类、配音类最通用的一套：字幕放大放在画面中下方，一次 1–3 个词，正在念的词变黄、轻轻弹一下。静音刷视频的人也能看懂。",
+  "look_like": "画面原色；开头白字黑边大标题 3 秒；中下方大号白字幕逐词跳出，当前词黄色；硬切；背景音乐在人声下自动让位。",
+  "plan": {
+    "hook_title": {"seconds": 3.0, "style": "outline", "position": "top"},
+    "captions": true,
+    "caption_mode": "pop",
+    "caption_color": "00D7FF",
+    "fit": "slow",
+    "bgm_duck": true,
+    "sfx": [{"on": "title", "sound": "pop", "volume": 0.5}]
+  },
+  "roles": {"proof": {"motion": "punch"}}
+}

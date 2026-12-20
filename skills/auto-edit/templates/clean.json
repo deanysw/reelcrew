@@ -1,0 +1,15 @@
+{
+  "name": "干净质感风",
+  "version": "1",
+  "for": "想显得高级、温和：生活方式、送礼、家居类。每个镜头慢慢推近，换镜头时柔和地过一下白，暖色调，开头是细字小标题，不加音效。",
+  "look_like": "暖色、轻暗角；每个镜头慢推 10%；换镜头柔和过白 0.3 秒；开头细字小标题 3.5 秒；没有音效。",
+  "plan": {
+    "hook_title": {"seconds": 3.5, "style": "thin", "position": "bottom"},
+    "motion": "push",
+    "transition": "dip",
+    "look": "warm",
+    "fit": "slow",
+    "bgm_duck": true
+  },
+  "roles": {}
+}
