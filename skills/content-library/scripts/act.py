@@ -32,7 +32,7 @@ from clipmind import (Stop, Lock, now, load, save, library_root, data_dir, index
                       products_of, uses_of, need_ffmpeg, duration, USAGE, RISK)
 
 cm.PROG = "act.py"  # ClipMind's hints name the command the user actually runs
-VERSION = "0.3.0"
+VERSION = "0.3.1"
 SCHEMA = cm.SCHEMA
 CONF_DIR = Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config")) / "reelcrew"
 
@@ -1039,7 +1039,7 @@ def cmd_doctor(a):
         checks["project"] = project_info()
     checks["keys"] = {
         "elevenlabs": "已配置" if os.environ.get("ELEVENLABS_API_KEY") or (CONF_DIR / "elevenlabs.key").is_file()
-        else "没有（配音时会问你；也可用免费系统声音）",
+        else "没有（不影响：默认用免费的 Kokoro AI 配音）",
         "seedance": "已配置" if os.environ.get("ARK_API_KEY") or (CONF_DIR / "seedance.key").is_file()
         else "没有（生成 AI 镜头时会问你；也可用 MCP 或手动导入）"}
     out(checks)
@@ -1211,7 +1211,7 @@ def _warnings(a):
     vs = load(VOICE_STATUS, None)
     if vs and isinstance(vs.get("left"), (int, float)) and vs["left"] < LOW_VOICE_CHARS:
         w.append({"kind": "voice_balance", "say": f"ElevenLabs 配音余额只剩 {int(vs['left'])} 字符（{vs.get('at', '')[:10]} 查的）",
-                  "do": "充值，或这次先用 --provider system 免费系统声音"})
+                  "do": "充值，或这次先用免费的 Kokoro 声音（voice.py make 加 --provider kokoro）"})
     return w
 
 
@@ -1276,12 +1276,13 @@ def _next_step(a):
                              ask="用哪一版？", do=f"用户选定后：script_tool.py select \"{brief['file']}\" <角度>",
                              skill="script-write"))
         pick = Path(sel) if sel else todo_voice[-1]
-        tip = "用 ElevenLabs 配（你已经配好 Key）" if keys["elevenlabs"] else \
-            "还没有配音 Key：可以先用免费的系统声音试听，满意再换 ElevenLabs"
+        tip = "可以用 ElevenLabs 配（你已经配好 Key），也可以用免费的 Kokoro AI 声音" if keys["elevenlabs"] else \
+            "用免费的 Kokoro AI 声音配（不用 Key、不花钱，第一次会下载约 350 MB）。先让你试听几个声音挑一个"
         return out(_step("voice", (f"选定的是 {pick.name}。" if sel else f"脚本写好了（{len(scripts)} 版）。挑一版来配音，")
                          + tip + "。",
-                         ask="用哪一版脚本？" if len(todo_voice) > 1 and not sel else None,
-                         do=f"voice.py make \"{pick}\" --dry-run 先试，再正式配",
+                         ask="用哪一版脚本？" if len(todo_voice) > 1 and not sel else "喜欢哪个声音？",
+                         do=(f"voice.py make \"{pick}\" --voice <ElevenLabs voice_id 或免费声音名>" if keys["elevenlabs"]
+                             else f"voice.py samples 生成试听 → 用户选声音 → voice.py make \"{pick}\" --voice <声音名>"),
                          skill="voiceover", scripts=[f.name for f in todo_voice]))
     if not plans:
         return out(_step("match", "配音好了，我让分镜师给每句台词挑镜头。", skill="script-match"))
