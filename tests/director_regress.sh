@@ -4,7 +4,7 @@
 # Synthetic footage, silent test voice, no API key, nothing paid or published.
 set -uo pipefail
 here="$(cd "$(dirname "$0")/.." && pwd)"
-[ -n "${CLIPMIND_HOME:-}" ] || [ -d "$here/vendor/clipmind" ] || git clone -q --depth 1 https://github.com/deanysw/clipmind.git "$here/vendor/clipmind"
+[ -n "${CLIPMIND_HOME:-}" ] || [ -d "$here/vendor/clipmind" ] || git -c advice.detachedHead=false clone -q --depth 1 --branch "$(sed -n 's/^cm_tag="\(.*\)"/\1/p' "$here/install.sh")" https://github.com/deanysw/clipmind.git "$here/vendor/clipmind"
 T="$(mktemp -d)"; [ -n "${KEEP:-}" ] || trap 'rm -rf "$T"' EXIT
 export PATH="${XDG_DATA_HOME:-$HOME/.local/share}/clipmind/bin:$PATH"
 export XDG_CONFIG_HOME="$T/conf" XDG_CACHE_HOME="$T/cache"

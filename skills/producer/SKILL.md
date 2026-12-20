@@ -61,6 +61,7 @@ description: 制片（ReelCrew 总入口）。用户第一次用、不知道从�
 | 分镜里 AI 镜头和实拍混用 | 出片后提醒用户看一眼：AI 画面里的产品颜色、外形要和实拍一致，对不上就换镜头 |
 | 字幕是方块 | 这台电脑没找到中文字体：在 plan 里写 `caption_font`（字体名）和 `caption_fontfile`（字体文件路径） |
 | 配音时长和画面对不上 | 让分镜师重配镜头，不要硬剪 |
+| 用户问某条已经发出去的片子「当时用的哪版稿子、哪些镜头」 | `act.py trace <成片文件>`（文件没了就用 sha256），照着 `lines` 一句句说；`changed_since` 不空时告诉他之后改过什么；`level` 是 `unknown` 就照实说对不上档案，不要用现在的计划去猜 |
 
 ## 一个对话框，还是分开 7 个？
 **默认就在这一个对话里做完全部流程**，你按需叫各个岗位，用户不用管岗位叫什么。
@@ -68,11 +69,11 @@ description: 制片（ReelCrew 总入口）。用户第一次用、不知道从�
 
 | 岗位 | Skill |
 |---|---|
-| 剪辑助理 | shot-split |
-| 场记 | shot-tag |
+| 剪辑助理 | clipmind-ingest（旧名 shot-split） |
+| 场记 | clipmind-tag（旧名 shot-tag） |
 | 编导 | script-write |
 | 配音师 | voiceover |
 | 分镜师 | script-match |
 | AI 摄影师 | ai-shot |
 | 剪辑师 | auto-edit |
-| 素材管理 | content-library |
+| 素材管理 | clipmind（ReelCrew 的 act.py 在 content-library 里） |

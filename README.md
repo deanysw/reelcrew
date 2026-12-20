@@ -18,14 +18,16 @@
 | 成员 | Skill | 做什么 |
 |---|---|---|
 | 制片（总入口） | `producer` | 看你现在到哪一步，带你走下一步；卡住了给办法 |
-| 素材管理 | `content-library` | 把任意文件夹变成素材库；找镜头、看用量 |
-| 剪辑助理 | `shot-split` | 按画面变化把原片切成镜头，生成三帧预览图 |
-| 场记 | `shot-tag` | AI 看图写标签：画面、产品、用途、能不能用 |
+| 素材管理 | `clipmind` | 把任意文件夹变成素材库；找镜头、看用量 |
+| 剪辑助理 | `clipmind-ingest` | 按画面变化把原片切成镜头，生成三帧预览图 |
+| 场记 | `clipmind-tag` | AI 看图写标签：画面、产品、用途、能不能用 |
 | 编导 | `script-write` | 先写编导单（观众、场景、要改变的看法），给三个真正不同的角度并推荐一个；每句话都有产品卡依据和画面证据，缺画面就写补拍单；选定后才配音 |
 | 配音师 | `voiceover` | 脚本逐句生成配音：默认免费的 Kokoro AI 声音（5 个声音可选，不用密钥）；也能用 ElevenLabs，或导入任何配音/真人录音 |
 | 分镜师 | `script-match` | 每句台词挑最合适、没用满的镜头，写剪辑计划 |
 | AI 摄影师 | `ai-shot` | 缺镜头时用 AI 视频模型生成：推荐 Seedance，也支持视频工具 MCP（如 LibTV）或手动导入 |
 | 剪辑师 | `auto-edit` | 合成成片：镜头 + 配音 + 音乐，字幕默认不加、要的话一句话打开，画幅可选 |
+
+> 素材管理、剪辑助理、场记这三个岗位由 [ClipMind](https://github.com/deanysw/clipmind) 的 Skill 担任。以前的名字 `content-library`、`shot-split`、`shot-tag` 暂时还能点名使用，结果完全一样，以后的版本会去掉。
 
 ## 安装（3 分钟）
 
@@ -44,9 +46,9 @@ cd reelcrew && ./install.sh     # 装到 ~/.codex/skills 和/或 ~/.claude/skill
 
 熟悉以后也可以直接点名岗位：
 
-1. 「用 content-library 把 `~/Videos/素材` 设成素材库」→ 然后在 `.clipmind/products.md` 写清你的产品长什么样
-2. 「用 shot-split 把新素材拆条」
-3. 「用 shot-tag 把待打标镜头都打完」
+1. 「用 clipmind 把 `~/Videos/素材` 设成素材库」→ 然后在 `.clipmind/products.md` 写清你的产品长什么样
+2. 「用 clipmind-ingest 把新素材拆条」
+3. 「用 clipmind-tag 把待打标镜头都打完」
 4. 「用 script-write 给我的产品写三版 TikTok 脚本」
 5. 「用 voiceover 给 script.txt 配音，先试跑」
 6. 「用 script-match 给这个脚本选镜头」
@@ -68,6 +70,11 @@ cd reelcrew && ./install.sh     # 装到 ~/.codex/skills 和/或 ~/.claude/skill
 
 试片之后改了上面任何一项（文件名不变也算），旧试片和旧确认都作废，制片会带你重出试片；只改备注、JSON 键的顺序不算。
 没出过试片的计划仍可直接出正式版；出过试片又想跳过确认，要用户明确说，再加 `--no-trial`。`--overwrite` 只是允许覆盖文件，不算确认。
+
+## 成片档案：以后能查回「这条是怎么做的」
+
+每次出片都会自动留一份档案，按成片文件的内容命名：当时的剪辑计划、稿子原文、配音清单、编导单那一版，加上真实时间线（成片第几秒是哪个镜头、原片哪几秒、定格多久、对应哪句台词）。
+同一个文件名后来重剪成新版本，旧版本的档案也不会丢。想查某条发出去的片子：`act.py trace <成片文件>`；文件已经删了，就用文件摘要查。出片后被别的软件改过的文件，会如实标成「对不上档案」，不会拿现在的计划去凑。
 
 台词、配音、稿子要逐句一致：`check` 和 `render` 会逐句比对 plan 的 `text`、配音记录和稿子，以及音频文件是不是配音时那一段。换词、换顺序、改数字、加否定词、少一句、音频被换都会被拦下并指出第几句；只差空格换行、或只改 `caption` 不受影响。不会自动重新配音。
 
@@ -104,7 +111,9 @@ cd reelcrew && ./install.sh     # 装到 ~/.codex/skills 和/或 ~/.claude/skill
   products.md   产品识别卡（你来写）
   config.json   max_uses / 拆条上限
   index.json    镜头和标签
-  ledger.json   镜头使用记录
+  ledger.json   镜头使用记录、计划编号、试片和成片登记
+  director/     编导单和选稿历史
+  outputs/      每条成片的档案：当时的计划、稿子、配音清单、编导单、真实时间线（`act.py trace` 查）
   sheets/       每个镜头的三帧预览图
 ```
 

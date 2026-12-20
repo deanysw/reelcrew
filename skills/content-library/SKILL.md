@@ -1,8 +1,10 @@
 ---
 name: content-library
-description: 素材管理。把任意文件夹设为视频素材库，体检环境，查找、查看已打标镜头，查看镜头用量。其他 AI 内容团队 Skill 都依赖它。
+description: ReelCrew 主脚本 act.py 的所在位置（体检、制片 next、出片都靠它），其他 ReelCrew 岗位都依赖它。设素材库、找镜头、看用量这些日常素材操作，用 clipmind Skill；只在用户点名 content-library 或其他 ReelCrew 岗位让你来这里时使用。
 ---
 # 素材管理（content-library）
+
+> 日常素材操作（设库、找镜头、看用量）由 ClipMind 的 `clipmind` Skill 负责；这里保留 ReelCrew 自己的入口脚本 act.py。两边的选库规则是同一套（ClipMind 0.3.2 起）。
 
 素材库由开源的 [ClipMind](https://github.com/deanysw/clipmind) 提供（`./install.sh` 会一起装好，另外还会装上 clipmind、clipmind-ingest、clipmind-tag、clipmind-match 四个 Skill，可以按脚本配镜头、列补拍清单、打包选中的镜头）。
 
@@ -27,4 +29,4 @@ description: 素材管理。把任意文件夹设为视频素材库，体检环�
 - 原片只读：脚本不会改动、移动或复制原视频，所有数据在 `.clipmind/` 里（老素材库的 `.reelcrew/` 照常能用，不用迁移）。
 - 同一时间只允许一人写入（`write.lock`）。提示有锁时先等，确认无人使用再删锁文件夹。
 - 换电脑或换人：只要指向同一个素材文件夹，看到的就是同一份标签和用量。
-- 素材库位置也可以用 `--library` 或环境变量 `CLIPMIND_LIBRARY` 指定（旧的 `REELCREW_LIBRARY` 也认）。
+- 用哪个库：本次 `--library` > 环境变量 `CLIPMIND_LIBRARY`（旧的 `REELCREW_LIBRARY` 也认）> 当前文件夹所在的库 > 最近用过的库。返回 `library_conflict` 或 `pick_library` 时先问用户，不要自己加 `--confirm-library`。
