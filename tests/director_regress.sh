@@ -143,4 +143,12 @@ python3 -c "c=float('$cut');assert abs(c-1.0)<=1/30+0.001, c" || fail "D07.2 cut
 grep -q "按下切换，屏幕变成 05" "$T/cut-补拍清单.md" && grep -q "必须看得见：屏幕上的 05" "$T/cut-补拍清单.md" || fail "D06 reshoot sheet not copied into the shoot list"
 pass "D06 the director's reshoot sheet (framing, action, must-see) is copied into the shoot list"
 pass "D07.2 a shot fixed at 1 s inside a line is cut at ${cut} s (target 1.000, one frame = 0.033); too many fixed seconds rejected"
+python3 -c "import json;d=json.load(open('$T/render.json'));assert d['captions'] is False and d['font'] is None, d" || fail "captions should be off by default"
+python3 - "$L/脚本/plan-专注.json" <<'PY2'
+import json,sys
+p=json.load(open(sys.argv[1])); p["captions"]=True; json.dump(p,open(sys.argv[1],"w"))
+PY2
+act render "$L/脚本/plan-专注.json" --out "$T/cap.mp4" --no-ledger > "$T/cap.json" 2>&1 || { cat "$T/cap.json"; fail "render with captions"; }
+python3 -c "import json;d=json.load(open('$T/cap.json'));assert d['captions'] is True and d['font'], d" || fail "captions: true turns them on"
+pass "captions are off by default (the missing-shot card still says what's missing); \"captions\": true turns them on"
 echo "director regression passed"

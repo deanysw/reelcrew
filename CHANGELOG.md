@@ -8,12 +8,14 @@
 - **免费配音换成 Kokoro**：开源（Apache 2.0）神经网络声音，不用密钥、不花钱、离线，英文接近真人，替代原来很机械的系统声音。第一次配音时自动装好（单独的 Python 环境，加约 350 MB 声音模型，下载后校验）。
 - **5 个声音让用户挑**：heart（默认女声）、bella、nicole（轻声）、michael、fenrir（男声），另有中文 xiaoxiao / yunxi（试用）。`voice.py samples` 每个声音生成一段试听，`voices --provider kokoro` 列出介绍，`make --voice <名字>` 选用，`--speed` 调语速，`setup` 提前装好。
 - **默认怎么选**：`make` 不加 `--provider` 时，有 ElevenLabs Key 并指定了它的 voice_id 才用 ElevenLabs，其余都用 Kokoro。Kokoro 装不上时自动退回系统声音，并在 `fallback` 里说明原因；明确写 `--provider kokoro` 时则停下报错。
+- **字幕默认不加**：成片默认没有字幕；用户要字幕时，在分镜 plan 里写 `"captions": true`。缺镜头的字卡说明照常显示。旧计划没写 captions 的，出片会变成无字幕，版本号随之改变，之前的试片确认需要重新确认一次。
 - 制片：配音这一步先让用户试听挑声音；`doctor` 不再把「没有 ElevenLabs Key」说成问题。
 
 ### 修复
 - 配音改稿时，句子位置挪动不会再拿到别的句子的音频（复用的音频先另存，再写新的 line-NN）。
 
 ### 测试
+- `director_regress.sh` 加字幕默认关闭 / 打开的检查。
 - 新增 `tests/kokoro_regress.sh`（要联网下载模型；`SKIP_KOKORO=1` 跳过）。
 
 ## 0.3.0 · 2026-12-20

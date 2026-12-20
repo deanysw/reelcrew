@@ -562,12 +562,19 @@ VERSION_PLAN_KEYS = ("gap", "captions", "caption_style", "caption_font", "captio
                      "bgm_volume")     # plan fields that change the picture or sound; notes and key order don't
 
 
+def captions_on(plan):
+    """Captions are off unless the plan asks for them ("captions": true). Before 0.3.1 they were on by default."""
+    return plan.get("captions") is True
+
+
 def version_of(root, plan, base, voice, idx, size, fps):
     """A short id for everything that ends up in the video: shots (source file + in/out), each line's words,
     caption, audio file content, size, fps, gap, caption style, music. Same id = same video.
     Also returns per-part ids so `next` can say what changed."""
     parts = {"size": f"{size[0]}x{size[1]}@{fps}",
              "style": {k: plan.get(k) for k in VERSION_PLAN_KEYS if k in plan}}
+    if "captions" not in plan:  # the default changed in 0.3.1: an OK given on a captioned trial doesn't cover it
+        parts["style"]["captions_default"] = "off"
     if plan.get("bgm"):
         b = (base / plan["bgm"]).resolve()
         parts["style"]["bgm"] = sha256_file(b) if b.is_file() else f"missing:{plan['bgm']}"
@@ -905,7 +912,9 @@ def cmd_render(a):
         elif bgm:
             filt = ["-filter_complex", f"[1:a]volume={plan.get('bgm_volume', 0.5)}[aout]", "-map", "0:v", "-map", "[aout]"]
         vfin = []
-        if plan.get("captions", True) and any(c[2] for c in cues):
+        if not captions_on(plan):  # 默认不加字幕（0.3.1 起）；缺镜头的字卡说明照常显示
+            cues = [c for c in cues if c[2].startswith("【待补拍】")]
+        if any(c[2] for c in cues):
             srt = td / "captions.srt"
             style = plan.get("caption_style", "Fontsize=13,Outline=2,Shadow=0,MarginV=70,Bold=1")
             fs = float((re.search(r"Fontsize=([0-9.]+)", style) or [0, 16])[1])
@@ -992,7 +1001,8 @@ def cmd_render(a):
          "ai_shots": sum(1 for l in plan["lines"] if not missing_of(l) for r in l.get("shots") or []
                          if (idx["shots"][shot_ref(r)[0]]["tags"] or {}).get("ai_generated")),
          "missing_lines": len(gaps), "shoot_list": str(shoot_list) if shoot_list else None,
-         "font": family if plan.get("captions", True) and cues else None,
+         "font": family if captions_on(plan) and cues else None,
+         "captions": captions_on(plan),
          "warnings": [w["say"] for w in plan_warns] + [w for w in [font_warning] if w],
          "ledger": "已记账" if final_cut else ("未记账（有缺镜头，这是样片）" if gaps else "未记账（--no-ledger 试片）")})
 
