@@ -1,0 +1,273 @@
+"""剪辑手法（0.5.0 起）：变速补时长、裁切与推拉、闪白转场、开头大字、背景音乐自动让位、音效。
+
+全部默认关闭：plan 里不写这些字段，出片和 0.4.0 完全一样。新手模板以后只是把这些字段预先填好。
+每个效果实际怎么用的，都会写进成片档案的 timeline.json（speed / crop / motion / transition / overlays / audio）。
+只用 Python 标准库和 FFmpeg。
+"""
+import subprocess
+from pathlib import Path
+
+PLAN_KEYS = ("fit", "motion", "transition", "hook_title", "bgm_duck", "sfx")   # 进版本号：改了就要重新确认试片
+SHOT_KEYS = ("crop", "motion", "transition", "speed")
+MOTIONS = {"push": (1.0, 1.08), "pull": (1.08, 1.0), "punch": (1.15, 1.15)}
+SOUNDS = ("whoosh", "pop", "click", "ding")
+SOUND_LEAD = {"whoosh": 0.25}     # 嗖声在切点前开始，切点时最响
+MIN_SLOW = 0.7                    # fit=slow 最多慢到 0.7 倍，再慢就定格补
+DUCK = {"to": 0.35, "attack": 0.015, "release": 0.35}
+
+
+# ---------- 检查 ----------
+def problems(plan, n_lines):
+    errs = []
+    fit = plan.get("fit")
+    if fit not in (None, "freeze", "slow"):
+        errs.append('fit 只能是 "freeze"（镜头不够长就定格，默认）或 "slow"（先放慢，最多到 0.7 倍，还不够再定格）')
+    if plan.get("motion") not in (None, "none", *MOTIONS):
+        errs.append('motion 只能是 "push"（慢慢推近）、"pull"（慢慢拉远）、"punch"（直接放大）或 "none"')
+    tr = plan.get("transition")
+    if tr not in (None, "none", "flash-lines"):
+        errs.append('transition 只能是 "flash-lines"（每句开头闪白一下）或 "none"；单个镜头可以写 "transition": "flash"')
+    t = plan.get("hook_title")   # "title" is already the plan's name
+    if t is not None:
+        if not isinstance(t, dict) or not str(t.get("text") or "").strip():
+            errs.append('hook_title 写成 {"text": "开头大字", "seconds": 2.5}')
+        else:
+            if not 0.5 <= float(t.get("seconds", 2.5)) <= 6:
+                errs.append("hook_title 的 seconds 要在 0.5 到 6 秒之间")
+            if t.get("style") not in (None, "outline", "box"):
+                errs.append('hook_title 的 style 只能是 "outline"（白字黑边，默认）或 "box"（白底黑字）')
+    if plan.get("bgm_duck") not in (None, True, False):
+        errs.append("bgm_duck 写 true 或 false")
+    for k, s in enumerate(sfx_rules(plan)):
+        snd = s.get("sound", "whoosh")
+        if snd not in SOUNDS and not str(snd).lower().endswith((".wav", ".mp3", ".m4a", ".aac")):
+            errs.append(f'sfx 第 {k + 1} 条: sound 用 {" / ".join(SOUNDS)}，或自己的音效文件路径')
+        if s.get("on") not in (None, "cuts", "lines", "title") and s.get("t") is None and s.get("line") is None:
+            errs.append(f'sfx 第 {k + 1} 条: 写 "on": "cuts"（每次换镜头）/ "lines"（每句开头）/ "title"（开头大字出现时），或 "t": 秒数，或 "line": 第几句')
+        if s.get("line") is not None and not 1 <= int(s["line"]) <= n_lines:
+            errs.append(f"sfx 第 {k + 1} 条: line 要在 1 到 {n_lines} 之间")
+        if not 0 < float(s.get("volume", 0.5)) <= 2:
+            errs.append(f"sfx 第 {k + 1} 条: volume 在 0 到 2 之间")
+    for i, ln in enumerate(plan.get("lines") or [], 1):
+        for ref in ln.get("shots") or []:
+            if not isinstance(ref, dict):
+                continue
+            c = ref.get("crop")
+            if c is not None:
+                if not isinstance(c, dict) or not all(0 <= float(c.get(k, 0.5)) <= 1 for k in ("x", "y")) \
+                        or not 1 <= float(c.get("zoom", 1)) <= 3:
+                    errs.append(f'第 {i} 句: crop 写成 {{"x": 0.5, "y": 0.4, "zoom": 1.2}}，x/y 在 0–1，zoom 在 1–3')
+            if ref.get("motion") not in (None, "none", *MOTIONS):
+                errs.append(f"第 {i} 句: 镜头 motion 只能是 push / pull / punch / none")
+            if ref.get("transition") not in (None, "none", "flash"):
+                errs.append(f'第 {i} 句: 镜头 transition 只能是 "flash" 或 "none"')
+            if ref.get("speed") is not None and not 0.5 <= float(ref["speed"]) <= 2:
+                errs.append(f"第 {i} 句: speed 在 0.5 到 2 之间")
+    return errs
+
+
+def version_part(plan):
+    return {k: plan.get(k) for k in PLAN_KEYS if k in plan}
+
+
+def shot_version_part(ref):
+    return {k: ref[k] for k in SHOT_KEYS if isinstance(ref, dict) and k in ref}
+
+
+# ---------- 每个镜头 ----------
+def shot_plan(plan, ref, each, avail, first_in_line, line_no):
+    """一个镜头怎么放：返回 dict(speed, take, freeze, crop, motion, transition_in)。
+    each = 这个镜头在成片里要占的秒数；avail = 原片可用秒数。"""
+    r = ref if isinstance(ref, dict) else {}
+    sp = r.get("speed")
+    if sp is not None:
+        sp = float(sp)
+    elif plan.get("fit") == "slow" and avail < each - 0.01:
+        sp = max(MIN_SLOW, avail / each)
+    else:
+        sp = 1.0
+    take = min(avail, each * sp)                 # 原片取多少秒
+    out_len = take / sp
+    freeze = max(0.0, each - out_len)
+    c = r.get("crop") or {}
+    crop = {"x": float(c.get("x", 0.5)), "y": float(c.get("y", 0.5)), "zoom": float(c.get("zoom", 1.0))}
+    m = r.get("motion", plan.get("motion"))
+    motion = None
+    if m in MOTIONS:
+        z0, z1 = MOTIONS[m]
+        motion = {"type": m, "zoom_from": round(crop["zoom"] * z0, 3), "zoom_to": round(crop["zoom"] * z1, 3),
+                  "x_from": crop["x"], "y_from": crop["y"], "x_to": crop["x"], "y_to": crop["y"]}
+    t = r.get("transition")
+    if t is None and plan.get("transition") == "flash-lines" and first_in_line and line_no > 0:
+        t = "flash"
+    tin = {"type": "flash", "seconds": 0.1} if t == "flash" else None
+    return {"speed": round(sp, 4), "take": take, "out_len": out_len, "freeze": freeze, "crop": crop,
+            "motion": motion, "transition_in": tin}
+
+
+def shot_vf(sp, W, H, FPS, seconds):
+    """镜头的 -vf。默认（原速、居中、不放大、不推拉）就是 0.4.0 原样。seconds = 这段在成片里的秒数（含定格）。"""
+    base = f"scale={W}:{H}:force_original_aspect_ratio=increase,crop={W}:{H},fps={FPS},setsar=1,format=yuv420p"
+    c, m, speed = sp["crop"], sp["motion"], sp["speed"]
+    if speed == 1.0 and c == {"x": 0.5, "y": 0.5, "zoom": 1.0} and not m:
+        f = base
+    else:
+        chain = []
+        if speed != 1.0:
+            chain.append(f"setpts=(PTS-STARTPTS)/{speed}")
+        z = c["zoom"] if not m else 1.0
+        zw, zh = int(round(W * z / 2) * 2), int(round(H * z / 2) * 2)
+        chain.append(f"scale={zw}:{zh}:force_original_aspect_ratio=increase")
+        chain.append(f"crop={W}:{H}:x='(iw-{W})*{c['x']}':y='(ih-{H})*{c['y']}'" if not m else f"crop={W}:{H}")
+        chain.append(f"fps={FPS}")
+        if m:
+            # 推拉：先放大两倍再 zoompan，减少整数取整造成的抖动
+            n = max(1, round(sp["out_len"] * FPS))
+            z0, z1 = m["zoom_from"], m["zoom_to"]
+            cx, cy = c["x"], c["y"]
+            chain.append(f"scale={W * 2}:{H * 2}")
+            chain.append(f"zoompan=z='{z0}+({z1}-{z0})*min(on/{n},1)':d=1:s={W}x{H}:fps={FPS}"
+                         f":x='(iw-iw/zoom)*{cx}':y='(ih-ih/zoom)*{cy}'")
+        chain += ["setsar=1", "format=yuv420p"]
+        f = ",".join(chain)
+    if sp["freeze"] > 0.01:
+        f += f",tpad=stop_mode=clone:stop_duration={sp['freeze']:.3f}"
+    return f
+
+
+# ---------- 叠加：闪白、开头大字 ----------
+def flash_filters(times, FPS):
+    """切点闪白：切点前一帧淡白，切点后三帧由亮到暗。"""
+    out = []
+    fr = 1.0 / FPS
+    for t in times:
+        for k, a in ((-1, 0.35), (0, 0.85), (1, 0.55), (2, 0.25)):
+            s = t + k * fr
+            if s < 0:
+                continue
+            out.append(f"drawbox=x=0:y=0:w=iw:h=ih:color=white@{a}:t=fill:enable='between(t,{s:.4f},{s + fr - 0.0005:.4f})'")
+    return out
+
+
+def _wrap(text, per_line):
+    words, lines, cur = text.split(), [], ""
+    if len(words) <= 1 and len(text) > per_line:      # 中文等不靠空格分词的，按字数断
+        return [text[i:i + per_line] for i in range(0, len(text), per_line)]
+    for w in words:
+        if cur and len(cur) + 1 + len(w) > per_line:
+            lines.append(cur)
+            cur = w
+        else:
+            cur = f"{cur} {w}".strip()
+    if cur:
+        lines.append(cur)
+    return lines
+
+
+def title_filter(title, W, H, fontfile, td):
+    """开头大字：画面上方约 1/5 处（避开平台顶部按钮），默认白字黑边。返回 (filter, overlay 记录)。"""
+    text = str(title["text"]).strip()
+    secs = float(title.get("seconds", 2.5))
+    style = title.get("style") or "outline"
+    cjk = sum(1 for ch in text if ord(ch) > 0x2E80) > len(text) / 3
+    fs = int(W * (0.085 if not cjk else 0.075))
+    per = max(6, int(W * 0.84 / (fs * (1.0 if cjk else 0.55))))
+    lines = _wrap(text, per)[:3]
+
+    def esc(x):
+        return str(x).replace("\\", "/").replace(":", "\\:").replace("'", "\\'")
+    look = ("fontcolor=white:borderw=%d:bordercolor=black" % max(4, fs // 12)) if style == "outline" else \
+        ("fontcolor=black:box=1:boxcolor=white@0.92:boxborderw=%d" % (fs // 3))
+    parts = []
+    for k, line in enumerate(lines):   # one drawtext per line, so every line is centred on its own
+        tf = Path(td) / f"title-{k}.txt"
+        tf.write_text(line, encoding="utf-8")
+        parts.append(f"drawtext=fontfile='{esc(fontfile)}':textfile='{esc(tf)}':fontsize={fs}:{look}"
+                     f":x=(w-text_w)/2:y={int(H * 0.2) + k * int(fs * 1.3)}:enable='lt(t,{secs:.3f})'")
+    f = ",".join(parts)
+    rec = {"type": "title", "t_in": 0.0, "t_out": round(secs, 3), "text": text,
+           "style": {"look": style, "fontsize": fs, "y": round(0.2, 2)}, "segment": None}
+    return f, rec
+
+
+# ---------- 声音：音效、背景音乐让位 ----------
+def sfx_rules(plan):
+    s = plan.get("sfx")
+    if not s:
+        return []
+    if isinstance(s, dict):
+        return [s]
+    return [x for x in s if isinstance(x, dict)]
+
+
+def sfx_events(plan, segs, lines_t):
+    """把 sfx 规则展开成具体时间点。segs = 成片里的镜头段，lines_t = 每句的开始秒数。"""
+    ev = []
+    for r in sfx_rules(plan):
+        snd, vol = r.get("sound", "whoosh"), float(r.get("volume", 0.5))
+        if r.get("t") is not None:
+            ts = [float(r["t"])]
+        elif r.get("line") is not None:
+            ts = [lines_t[int(r["line"]) - 1]]
+        elif r.get("on") == "lines":
+            ts = lines_t[1:]
+        elif r.get("on") == "title":
+            ts = [0.0]
+        else:  # cuts
+            ts = sorted({round(s["t_in"], 4) for s in segs if s["t_in"] > 0.01})
+        for t in ts:
+            ev.append({"sound": snd, "t": round(t, 4), "volume": vol})
+    return ev
+
+
+SYNTH = {  # 用 FFmpeg 现场合成的音效，没有版权问题
+    "whoosh": ["-f", "lavfi", "-i", "anoisesrc=d=0.4:c=pink:a=0.7:r=48000",
+               "-af", "highpass=f=500,lowpass=f=6000,afade=t=in:d=0.25:curve=exp,afade=t=out:st=0.25:d=0.15"],
+    "pop": ["-f", "lavfi", "-i", "sine=f=520:d=0.09:sample_rate=48000",
+            "-af", "afade=t=out:st=0.005:d=0.085:curve=exp,volume=1.6"],
+    "click": ["-f", "lavfi", "-i", "sine=f=2300:d=0.03:sample_rate=48000",
+              "-af", "afade=t=out:st=0.002:d=0.028,volume=0.9"],
+    "ding": ["-f", "lavfi", "-i", "sine=f=1318:d=0.7:sample_rate=48000",
+             "-af", "afade=t=out:st=0.02:d=0.68:curve=exp,volume=0.8"],
+}
+
+
+def sound_file(name, td, base):
+    if name in SYNTH:
+        f = Path(td) / f"sfx-{name}.wav"
+        if not f.is_file():
+            subprocess.run(["ffmpeg", "-nostdin", "-v", "error", "-y"] + SYNTH[name] + ["-ac", "2", str(f)],
+                           check=True, timeout=60)
+        return f, f"builtin:{name}"
+    p = (Path(base) / name).expanduser().resolve()
+    return p, str(name)
+
+
+def audio_graph(n_inputs_before, has_voice, has_bgm, bgm_volume, duck, sfx_inputs, norm):
+    """拼混音 filter_complex。输入顺序：0 视频，1 配音（有的话），然后 BGM（有的话），然后每个音效。
+    sfx_inputs = [(输入号, 秒, 音量, 提前秒)]。返回 (filter 字符串, ducking 记录)。"""
+    g, mix = [], []
+    vi = 1 if has_voice else None
+    bi = (2 if has_voice else 1) if has_bgm else None
+    if has_voice and has_bgm and duck:
+        g.append(f"[{vi}:a]asplit=2[vo][vk]")
+        g.append(f"[{bi}:a]volume={bgm_volume}[b0]")
+        g.append(f"[b0][vk]sidechaincompress=threshold=0.02:ratio=8:attack={DUCK['attack'] * 1000:g}"
+                 f":release={DUCK['release'] * 1000:g}:makeup=1[b]")
+        mix += ["[vo]", "[b]"]
+    else:
+        if has_voice:
+            mix.append(f"[{vi}:a]")
+        if has_bgm:
+            g.append(f"[{bi}:a]volume={bgm_volume}[b]")
+            mix.append("[b]")
+    for k, (idx, t, vol, lead) in enumerate(sfx_inputs):
+        ms = max(0, int(round((t - lead) * 1000)))
+        g.append(f"[{idx}:a]aformat=sample_rates=48000:channel_layouts=stereo,volume={vol},adelay={ms}|{ms}[s{k}]")
+        mix.append(f"[s{k}]")
+    if len(mix) == 1 and not g:
+        g.append(f"{mix[0]}anull{norm}[aout]")
+    else:
+        dur = "first" if (has_voice or has_bgm) else "longest"   # 配音或 BGM 打底时以它为准；只有音效就等最长的
+        g.append(f"{''.join(mix)}amix=inputs={len(mix)}:duration={dur}:normalize=0{norm}[aout]")
+    return ";".join(g), (dict(DUCK) if (has_voice and has_bgm and duck) else None)

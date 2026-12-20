@@ -27,3 +27,28 @@
 - `bgm` 可选，有配音时默认音量 0.12。`gap` 句间停顿秒数，默认 0.15。
 - `format`：画幅，`9:16`（默认）`3:4`（小红书）`4:5` `1:1` `16:9` `4:3`，或直接写 `1080x1440`。`fps` 默认 30。
 - `caption_style`（开了字幕才有用）：libass 样式，默认 `Fontsize=13,Outline=2,Shadow=0,MarginV=70,Bold=1`。
+
+## 剪辑手法（0.5.0 起，全部默认关闭）
+不写这些字段，出片和以前一模一样。新手模板以后就是把这些字段预先填好；进阶用户也可以逐个镜头手动写。每个手法实际怎么用的，都记在成片档案的 timeline.json 里。改了任何一项，版本号会变，之前的试片确认不再有效。
+
+```json
+{
+  "fit": "slow",
+  "motion": "push",
+  "transition": "flash-lines",
+  "hook_title": {"text": "Stop carrying 3 chargers", "seconds": 2.5, "style": "outline"},
+  "bgm_duck": true,
+  "sfx": [{"on": "cuts", "sound": "whoosh", "volume": 0.4}, {"on": "title", "sound": "pop"}],
+  "lines": [
+    {"text": "...", "shots": [{"id": "c62489b49f-01", "crop": {"x": 0.5, "y": 0.35, "zoom": 1.2}, "motion": "punch"}]}
+  ]
+}
+```
+
+- `fit`：镜头比这句台词短时怎么办。`"freeze"`（默认）定格补足；`"slow"` 先放慢，最多慢到 0.7 倍，还不够再定格。
+- `motion`：每个镜头的运镜。`"push"` 慢慢推近（放大 8%），`"pull"` 慢慢拉远，`"punch"` 直接放大 15%（强调），`"none"` 不动。单个镜头可以另写 `motion` 覆盖。
+- `transition`：`"flash-lines"` 每句开头闪白一下（第一句除外）。单个镜头写 `"transition": "flash"`。
+- `hook_title`：开头大字，放在画面上方约 1/5 处，避开平台顶部按钮。`seconds` 0.5–6 秒；`style` 为 `"outline"`（白字黑边，默认）或 `"box"`（白底黑字）。字体和字幕共用（`caption_font` / `caption_fontfile`）。
+- `bgm_duck`：`true` 时有人声的地方背景音乐自动压低约 9 dB，人声停了再回来。需要同时有配音和 `bgm`。
+- `sfx`：音效。`on` 为 `"cuts"`（每次换镜头）、`"lines"`（每句开头）、`"title"`（开头大字出现时）；也可以写 `"t": 秒数` 或 `"line": 第几句`。`sound` 用内置的 `whoosh`（嗖）/ `pop`（啵）/ `click`（咔）/ `ding`（叮），都是程序现场合成、没有版权问题；也可以写自己的音效文件路径。`volume` 默认 0.5。
+- 镜头级字段：`crop` `{"x", "y", "zoom"}` 裁切中心（0–1，0.5 是正中）和放大倍数（1–3），主体不在画面中间时用；`speed` 0.5–2 倍速；`motion`、`transition` 同上。

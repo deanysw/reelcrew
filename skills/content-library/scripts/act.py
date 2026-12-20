@@ -28,11 +28,13 @@ def _find_clipmind():
 
 sys.path.insert(0, _find_clipmind())
 import clipmind as cm  # noqa: E402
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import edit_fx as fx  # noqa: E402
 from clipmind import (Stop, Lock, now, load, save, library_root, data_dir, index_of, config_of,  # noqa: E402,F401
                       products_of, uses_of, need_ffmpeg, duration, USAGE, RISK)
 
 cm.PROG = "act.py"  # ClipMind's hints name the command the user actually runs
-VERSION = "0.4.0"
+VERSION = "0.5.0"
 SCHEMA = cm.SCHEMA
 CONF_DIR = Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config")) / "reelcrew"
 
@@ -447,7 +449,7 @@ def version_of(root, plan, base, voice, idx, size, fps):
     caption, audio file content, size, fps, gap, caption style, music. Same id = same video.
     Also returns per-part ids so `next` can say what changed."""
     parts = {"size": f"{size[0]}x{size[1]}@{fps}",
-             "style": {k: plan.get(k) for k in VERSION_PLAN_KEYS if k in plan}}
+             "style": {k: plan.get(k) for k in VERSION_PLAN_KEYS if k in plan} | fx.version_part(plan)}
     if "captions" not in plan:  # the default changed in 0.3.1: an OK given on a captioned trial doesn't cover it
         parts["style"]["captions_default"] = "off"
     if plan.get("bgm"):
@@ -468,7 +470,8 @@ def version_of(root, plan, base, voice, idx, size, fps):
             src = root / s.get("source", "")
             st = src.stat() if s and src.is_file() else None
             fixed = ref.get("seconds") if isinstance(ref, dict) else None
-            row.append(([sid, cin, cout] + ([{"seconds": fixed}] if fixed is not None else [])) + [s.get("start"), s.get("end"),
+            row.append(([sid, cin, cout] + ([{"seconds": fixed}] if fixed is not None else [])
+                        + ([fx.shot_version_part(ref)] if fx.shot_version_part(ref) else [])) + [s.get("start"), s.get("end"),
                         (idx.get("sources", {}).get(s.get("source")) or {}).get("sha256"),
                         st.st_size if st else None, st.st_mtime_ns if st else None])
         shots.append(row)
@@ -655,14 +658,16 @@ def check_plan(root, plan, base, warns=None, mism=None):
             length = s["end"] - s["start"]
             try:
                 win = shot_window(s, cin, cout)
-                short = each - (win[1] - win[0])
+                spd = fx.shot_plan(plan, ref, each, win[1] - win[0], False, 0)
+                short = spd["freeze"]   # 0.5.0: fit=slow / speed shrink or remove the freeze
             except (TypeError, ValueError):
                 short = 0  # bad in/out is reported below
             if short > 0.5:
                 warns.append({"kind": "freeze", "line": i, "shot": sid,
                               "say": f"第 {i} 句台词要 {each:.1f} 秒，镜头 {sid} 只有 {win[1] - win[0]:.1f} 秒，"
                                      f"画面会定格 {short:.1f} 秒",
-                              "do": "这句再加一个镜头，或换一个更长的镜头"})
+                              "do": "这句再加一个镜头，或换一个更长的镜头"
+                                    + ("" if plan.get("fit") == "slow" else "；也可以在 plan 里写 \"fit\": \"slow\" 让镜头先放慢补时长")})
             if cin is not None or cout is not None:
                 try:
                     a0, b0 = float(cin or 0), float(cout) if cout is not None else length
@@ -681,6 +686,7 @@ def check_plan(root, plan, base, warns=None, mism=None):
                 errs.append(f"镜头 {sid} 已用满 {cap} 次")
             if not (root / s["source"]).is_file():
                 errs.append(f"镜头 {sid} 的原片不在了: {s['source']}")
+    errs += fx.problems(plan, len(lines))
     return errs, voice, idx
 
 
@@ -734,8 +740,8 @@ OUTPUT_SCHEMA = "reelcrew/output-1"
 def seg_record(n, line, kind, t_in, t_out, **kw):
     """One piece of the finished video. Defaults = what render does today: hard cut, normal speed, centred fill."""
     rec = {"n": n, "line": line, "kind": kind, "t_in": round(t_in, 4), "t_out": round(t_out, 4)}
-    rec.update(kw)
     rec.update(speed=1.0, crop={"x": 0.5, "y": 0.5, "zoom": 1.0}, motion=None, transition={"in": None, "out": None})
+    rec.update(kw)   # 0.5.0: the editing effects actually used override the defaults
     return rec
 
 
@@ -791,13 +797,15 @@ def write_archive(root, dst, vsum, kind, pid, task, ver, parts, plan_path, voice
         if plan.get("bgm"):
             b = (base / plan["bgm"]).resolve()
             bgm = {"file": plan["bgm"], "sha256": sha256_file(b) if b.is_file() else None,
-                   "volume": plan.get("bgm_volume", 0.12 if voice else 0.5), "ducking": None}
+                   "volume": plan.get("bgm_volume", 0.12 if voice else 0.5), "ducking": timeline.get("ducking")}
         tl = {"schema": TIMELINE_SCHEMA,
               "video": {"sha256": vsum, "size": f"{size[0]}x{size[1]}", "fps": fps, "seconds": round(seconds, 3)},
-              "template": None, "lines": timeline["lines"], "segments": timeline["segments"], "overlays": [],
+              "template": None, "lines": timeline["lines"], "segments": timeline["segments"],
+              "overlays": timeline.get("overlays") or [],
               "audio": {"voice": [{"n": x["n"], "file": x["audio"], "sha256": x["audio_sha256"]}
                                   for x in timeline["lines"] if x.get("audio")],
-                        "gap": float(plan.get("gap", 0.15)) if voice else None, "bgm": bgm, "sfx": []},
+                        "gap": float(plan.get("gap", 0.15)) if voice else None, "bgm": bgm,
+                        "sfx": timeline.get("sfx") or []},
               "captions": {"on": timeline["captions_on"], "style": timeline.get("caption_style")}}
         (d / "timeline.json").write_text(json.dumps(tl, ensure_ascii=False, indent=1), encoding="utf-8")
         files["timeline.json"] = sha256_file(d / "timeline.json")
@@ -947,8 +955,6 @@ def cmd_render(a):
     # marker: if anything below breaks, `next` tells the user this output was never booked
     pending = data_dir(root) / "render-pending.json"
     save(pending, {"video": str(dst), "plan": pid, "plan_file": str(Path(a.plan).resolve()), "at": now()})
-    vf = (f"scale={W}:{H}:force_original_aspect_ratio=increase,crop={W}:{H},fps={FPS},"
-          f"setsar=1,format=yuv420p")
     with tempfile.TemporaryDirectory() as td:
         td = Path(td)
         parts, cues, audios, gaps, t = [], [], [], [], 0.0
@@ -989,15 +995,20 @@ def cmd_render(a):
                 each = (round((tt + sec) * FPS) - round(tt * FPS)) / FPS
                 t_in = round(tt * FPS) / FPS
                 tt += sec
-                take = min(each, end - start)
-                tpad = each - take
+                spd = fx.shot_plan(plan, ref, each, end - start, j == 0, i)
+                take, tpad = spd["take"], spd["freeze"]
                 segs.append(seg_record(len(segs), i, "shot", t_in, round(t_in + each, 4), shot=sid, source=s["source"],
                                        source_sha256=(idx.get("sources", {}).get(s["source"]) or {}).get("sha256")
                                        or s.get("source_sha256"),
                                        src_in=round(start, 3), src_take=round(take, 3),
-                                       freeze=round(tpad, 3) if tpad > 0.01 else 0.0))
+                                       freeze=round(tpad, 3) if tpad > 0.01 else 0.0,
+                                       speed=spd["speed"], crop=spd["crop"],
+                                       motion={k: v for k, v in spd["motion"].items() if k != "type"} if spd["motion"] else None,
+                                       transition={"in": spd["transition_in"], "out": None}))
+                if spd["motion"]:
+                    segs[-1]["motion_type"] = spd["motion"]["type"]
                 part = td / f"p{i:03d}_{j:02d}.mp4"
-                f = vf + (f",tpad=stop_mode=clone:stop_duration={tpad:.3f}" if tpad > 0.01 else "")
+                f = fx.shot_vf(spd, W, H, FPS, each)
                 # -t must be an input option: as an output option it would cut off the freeze padding
                 subprocess.run(["ffmpeg", "-nostdin", "-v", "error", "-y", "-ss", f"{start:.3f}",
                                 "-t", f"{take:.3f}", "-i", str(root / s["source"]), "-an", "-vf", f,
@@ -1031,10 +1042,29 @@ def cmd_render(a):
         if bgm:
             inputs += ["-stream_loop", "-1", "-i", str((base / bgm).resolve())]
         norm = "" if (voice or {}).get("dry_run") else ",loudnorm=I=-14:TP=-1.5"
-        if audios and bgm:
+        # 0.5.0 effects: sound effects and music that steps back under the voice
+        sfx_ev = fx.sfx_events(plan, [x for x in segs if x["kind"] == "shot"], [x["t_in"] for x in tl_lines])
+        sfx_rec, sfx_inputs = [], []
+        duck = bool(plan.get("bgm_duck")) and bool(audios) and bool(bgm)
+        for e in sfx_ev:
+            f_, label = fx.sound_file(e["sound"], td, base)
+            sfx_inputs.append((f_, e))
+            sfx_rec.append({"file": label, "sha256": None if label.startswith("builtin:") else
+                            (sha256_file(f_) if Path(f_).is_file() else None), "t": e["t"], "volume": e["volume"]})
+        ducking = None
+        if sfx_inputs or duck:
+            bgm_vol = plan.get("bgm_volume", 0.12 if audios else 0.5)
+            first = 1 + (1 if audios else 0) + (1 if bgm else 0)
+            for f_, e in sfx_inputs:
+                inputs += ["-i", str(f_)]
+            graph, ducking = fx.audio_graph(first, bool(audios), bool(bgm), bgm_vol, duck,
+                                            [(first + k, e["t"], e["volume"], fx.SOUND_LEAD.get(e["sound"], 0.0))
+                                             for k, (f_, e) in enumerate(sfx_inputs)], norm)
+            filt = ["-filter_complex", graph, "-map", "0:v", "-map", "[aout]"]
+        elif audios and bgm:
             filt = ["-filter_complex", f"[2:a]volume={plan.get('bgm_volume', 0.12)}[b];[1:a][b]amix=inputs=2:duration=first:normalize=0{norm}[aout]",
                     "-map", "0:v", "-map", "[aout]"]
-        elif audios:
+        elif audios:  # noqa: SIM114
             filt = ["-filter_complex", f"[1:a]anull{norm}[aout]", "-map", "0:v", "-map", "[aout]"]
         elif bgm:
             filt = ["-filter_complex", f"[1:a]volume={plan.get('bgm_volume', 0.5)}[aout]", "-map", "0:v", "-map", "[aout]"]
@@ -1062,6 +1092,27 @@ def cmd_render(a):
             elif any(ord(c) > 0x2E80 for c in "".join(c[2] for c in cues)):
                 font_warning = "没找到中文字体，字幕可能显示成方块。在 plan 里写 caption_font 和 caption_fontfile 指定一个"
             vfin = ["-vf", f"subtitles='{esc(srt)}':force_style='{style}'{extra_font}"]
+        # 0.5.0 effects drawn over the joined video: flash on cuts, a big title at the start
+        overlays, extra_vf = [], []
+        flashes = [x["t_in"] for x in segs if (x.get("transition") or {}).get("in")]
+        for k, x in enumerate(segs):
+            if (x.get("transition") or {}).get("in") and k > 0:
+                segs[k - 1]["transition"] = dict(segs[k - 1]["transition"], out=x["transition"]["in"])
+        extra_vf += fx.flash_filters([t_ for t_ in flashes if t_ > 0.01], FPS)
+        title_warning = None
+        if plan.get("hook_title"):
+            tfont, _fam = caption_font(plan)
+            if tfont:
+                tf_, trec = fx.title_filter(plan["hook_title"], W, H, tfont, td)
+                extra_vf.append(tf_)
+                overlays.append(trec)
+            else:
+                title_warning = "没找到可用字体，开头大字没加上。在 plan 里写 caption_font 和 caption_fontfile 指定一个"
+        if extra_vf:
+            if vfin:
+                vfin = ["-vf", vfin[1] + "," + ",".join(extra_vf)]
+            else:
+                vfin = ["-vf", ",".join(extra_vf)]
         cmd = ["ffmpeg", "-nostdin", "-v", "error", "-y", "-i", str(video)] + inputs + filt
         if not filt:
             cmd += ["-map", "0:v"]
@@ -1128,7 +1179,8 @@ def cmd_render(a):
     archive = write_archive(root, dst, vsum, "final" if final_cut else ("sample" if gaps else "trial"), pid, task, ver,
                             ver_parts, a.plan, voice, approved_by, (W, H), FPS, final,
                             timeline={"segments": segs, "lines": tl_lines, "captions_on": captions_on(plan),
-                                      "caption_style": plan.get("caption_style"), "plan": plan, "base": base})
+                                      "caption_style": plan.get("caption_style"), "plan": plan, "base": base,
+                                      "overlays": overlays, "sfx": sfx_rec, "ducking": ducking})
     pending.unlink(missing_ok=True)
     out({"ok": True, "video": str(dst), "seconds": round(final, 2), "size": f"{W}x{H}@{FPS}",
          "version": ver, "project": project_info(root),
@@ -1138,7 +1190,7 @@ def cmd_render(a):
          "missing_lines": len(gaps), "shoot_list": str(shoot_list) if shoot_list else None,
          "font": family if captions_on(plan) and cues else None,
          "captions": captions_on(plan),
-         "warnings": [w["say"] for w in plan_warns] + [w for w in [font_warning] if w],
+         "warnings": [w["say"] for w in plan_warns] + [w for w in [font_warning, title_warning] if w],
          "archive": archive,
          "ledger": "已记账" if final_cut else ("未记账（有缺镜头，这是样片）" if gaps else "未记账（--no-ledger 试片）")})
 
