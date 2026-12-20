@@ -6,7 +6,7 @@
   brief-check brief     the director's brief: fact sources, number/unit binding, selection, shot evidence (read-only)
   select brief angle    record which angle the user picked, bound to the script's current content
 """
-import argparse, json, re, sys
+import argparse, hashlib, json, re, sys
 from pathlib import Path
 
 sys.dont_write_bytecode = True
@@ -173,6 +173,16 @@ def cmd_select(a):
     hist = path.with_name("selections.jsonl")
     with open(hist, "a", encoding="utf-8") as f:
         f.write(json.dumps(b["selected"], ensure_ascii=False) + "\n")
+    # keep this revision of the brief and the exact script text: later edits overwrite both files in place
+    hd = path.parent / "history"
+    hd.mkdir(exist_ok=True)
+    data = path.read_bytes()
+    keep = hd / f"brief-r{b.get('revision') or 0}-{hashlib.sha256(data).hexdigest()[:12]}.json"
+    if not keep.exists():
+        keep.write_bytes(data)
+    st = hd / f"script-{b['selected']['script_sha256'][:12]}.txt"
+    if not st.exists():
+        st.write_bytes(sp.read_bytes())
     out({"ok": True, "selected": b["selected"], "warnings": warns2, "project": act.project_info(root),
          "next": f"给 {ang['script']} 配音：voice.py make \"{sp}\"（先 --dry-run 试配）"})
 
