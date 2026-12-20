@@ -68,11 +68,11 @@ description: 制片（ReelCrew 总入口）。用户第一次用、不知道从�
 
 | 岗位 | Skill |
 |---|---|
-| 剪辑助理 | shot-split |
-| 场记 | shot-tag |
+| 剪辑助理 | clipmind-ingest（旧名 shot-split） |
+| 场记 | clipmind-tag（旧名 shot-tag） |
 | 编导 | script-write |
 | 配音师 | voiceover |
 | 分镜师 | script-match |
 | AI 摄影师 | ai-shot |
 | 剪辑师 | auto-edit |
-| 素材管理 | content-library |
+| 素材管理 | clipmind（ReelCrew 的 act.py 在 content-library 里） |

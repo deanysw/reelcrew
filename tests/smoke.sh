@@ -2,7 +2,7 @@
 # End-to-end check with generated test videos. No API key needed.
 set -euo pipefail
 here="$(cd "$(dirname "$0")/.." && pwd)"
-[ -n "${CLIPMIND_HOME:-}" ] || [ -d "$here/vendor/clipmind" ] || git clone -q --depth 1 https://github.com/deanysw/clipmind.git "$here/vendor/clipmind"
+[ -n "${CLIPMIND_HOME:-}" ] || [ -d "$here/vendor/clipmind" ] || git -c advice.detachedHead=false clone -q --depth 1 --branch "$(sed -n 's/^cm_tag="\(.*\)"/\1/p' "$here/install.sh")" https://github.com/deanysw/clipmind.git "$here/vendor/clipmind"
 T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
 export PATH="${XDG_DATA_HOME:-$HOME/.local/share}/clipmind/bin:$PATH"   # FFmpeg from `act.py setup`
 export XDG_CONFIG_HOME="$T/conf" XDG_CACHE_HOME="$T/cache"
@@ -110,4 +110,7 @@ $A next | python3 -c "import json,sys;d=json.load(sys.stdin);assert d['stage']==
 # the newest CHANGELOG section is the version act.py reports (it becomes the GitHub Release)
 v=$(grep -m1 -oE '^## [0-9]+\.[0-9]+\.[0-9]+' "$here/CHANGELOG.md" | cut -c4-)
 grep -q "^VERSION = \"$v\"" "$here/skills/content-library/scripts/act.py"
+# install.sh pins the ClipMind release act.py requires
+t=$(sed -n 's/^cm_tag="v\(.*\)"/\1/p' "$here/install.sh")
+grep -q "< ($(echo "$t" | tr . ,| sed 's/,/, /g'))" "$here/skills/content-library/scripts/act.py" || { echo "install.sh cm_tag $t != act.py check"; exit 1; }
 echo "smoke test passed (shots: $(echo $ids | wc -w))"

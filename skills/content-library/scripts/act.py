@@ -32,154 +32,29 @@ from clipmind import (Stop, Lock, now, load, save, library_root, data_dir, index
                       products_of, uses_of, need_ffmpeg, duration, USAGE, RISK)
 
 cm.PROG = "act.py"  # ClipMind's hints name the command the user actually runs
-VERSION = "0.3.1"
+VERSION = "0.3.2"
 SCHEMA = cm.SCHEMA
 CONF_DIR = Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config")) / "reelcrew"
 
 
 # ---------- which library (project) this run is about ----------
-# Order: --library for this run > CLIPMIND_LIBRARY / REELCREW_LIBRARY > nearest library above the current folder
-# > the recently used list (only when none of the above, and only if it is unambiguous and reachable).
-# "Last init wins" is never used while you stand inside a library: that sent 甲's next/doctor to 乙 (RC-01).
+# ClipMind 0.3.2 owns the rule (--library > env > current folder > recently used; stop on a mix-up, never create
+# an empty library), so act.py, script_tool, ai_shot and clipmind.py itself all pick the same library.
 
-RECENT = CONF_DIR / "libraries.json"     # libraries this machine has used, newest first
-SOURCE_NAMES = {"arg": "本次命令的 --library 参数", "env": "环境变量", "cwd": "当前文件夹", "recent": "最近使用记录"}
-CONTEXT = {}                             # filled by library_root(): what this run resolved, for every output
-_CONFIRMED = {"yes": False}              # --confirm-library: the user picked the explicit library on purpose
+if tuple(int(x) for x in re.findall(r"\d+", cm.VERSION)[:3]) < (0, 3, 2):
+    print(json.dumps({"ok": False, "stop": f"ReelCrew {VERSION} 需要 ClipMind 0.3.2 或更新版本，现在装的是 {cm.VERSION}。",
+                      "explain": f"ReelCrew {VERSION} 需要 ClipMind 0.3.2 或更新版本，现在装的是 {cm.VERSION}。",
+                      "fix": "在 ReelCrew 文件夹里重新运行 ./install.sh，它会装好对应版本的 ClipMind"}, ensure_ascii=False))
+    sys.exit(2)
+
+RECENT, SOURCE_NAMES, CONTEXT, LibraryChoice = cm.RECENT, cm.SOURCE_NAMES, cm.CONTEXT, cm.LibraryChoice
+_CONFIRMED = cm.CONFIRMED
+library_root, remember_library, project_info = cm.library_root, cm.remember_library, cm.project_info
 if "--confirm-library" in sys.argv:      # works for every script that imports act (script_tool, ai_shot ...)
     sys.argv = [x for x in sys.argv if x != "--confirm-library"]
     _CONFIRMED["yes"] = True
 
 
-class LibraryChoice(Stop):
-    """No current library can be picked safely: the user has to choose or reconnect. Never creates a library."""
-
-    def __init__(self, msg, fix, ask, candidates=None, conflict=None):
-        super().__init__(msg, fix=fix, ask=ask)
-        self.candidates, self.conflict = candidates or [], conflict
-
-
-def _norm(p):
-    return Path(p).expanduser().resolve()
-
-
-def _cwd_library():
-    try:
-        here = Path.cwd().resolve()
-    except OSError:
-        return None
-    for d in (here,) + tuple(here.parents):
-        if cm.find_data(d):
-            return d
-    return None
-
-
-def _recent():
-    """Recently used libraries, newest first. Old installs only have ClipMind's single library.txt."""
-    rows = [r for r in load(RECENT, {"libraries": []}).get("libraries", []) if isinstance(r, dict) and r.get("path")]
-    old = cm.remembered_library()
-    if old and all(str(_norm(old)) != r["path"] for r in rows):
-        rows.append({"path": str(_norm(old)), "at": ""})
-    return rows
-
-
-def remember_library(root):
-    rows = [r for r in _recent() if r["path"] != str(root)]
-    rows.insert(0, {"path": str(root), "at": now()})
-    try:
-        CONF_DIR.mkdir(parents=True, exist_ok=True)
-        save(RECENT, {"libraries": rows[:20]})
-    except OSError:
-        pass
-
-
-def _reachable(p):
-    p = Path(p)
-    return p.is_dir() and cm.find_data(p) is not None
-
-
-def _label(root):
-    """'路径（产品: A、B）' so two libraries can be told apart at a glance."""
-    try:
-        prods = [x for x in products_of(Path(root)) if x != "示例产品"]
-    except OSError:
-        prods = []
-    return f"{root}（产品：{'、'.join(prods) or '还没写'}）"
-
-
-def library_root(arg=None):
-    """The one library every role reads and writes in this run. Raises Stop / LibraryChoice when unsure."""
-    env = os.environ.get("CLIPMIND_LIBRARY") or os.environ.get("REELCREW_LIBRARY")
-    here = _cwd_library()
-    if arg or env:
-        source = "arg" if arg else "env"
-        root = _norm(arg or env)
-        if not root.is_dir():
-            raise Stop(f"指定的素材库不存在或未连接：{root}（来自{SOURCE_NAMES[source]}）",
-                       fix="接上移动硬盘或连上 NAS 后重试；路径写错了就改正。不会自动新建空库",
-                       ask="素材所在的硬盘或 NAS 现在连着吗？")
-        if not cm.find_data(root):
-            raise Stop(f"{root} 还没初始化成素材库（来自{SOURCE_NAMES[source]}）",
-                       fix=f"确认是这个文件夹再运行: act.py init \"{root}\"")
-        if here and here != root and not _CONFIRMED["yes"]:
-            conflict = {"current": str(here), "current_label": _label(here),
-                        "chosen": str(root), "chosen_label": _label(root), "chosen_from": SOURCE_NAMES[source]}
-            raise LibraryChoice(
-                f"你现在在素材库 {_label(here)} 里，但{SOURCE_NAMES[source]}指向另一个库 {_label(root)}。"
-                "为了不写错库，这次什么都没改。",
-                fix=("要处理当前文件夹这个库：去掉 --library / 环境变量再运行；"
-                     f"确实要处理另一个库：同一条命令加 --confirm-library，或先 cd \"{root}\""),
-                ask=f"这次要处理哪个库？A. 当前文件夹 {here}  B. {root}", conflict=conflict)
-        CONTEXT.update(library=str(root), source=source)
-        return root
-    if here:
-        CONTEXT.update(library=str(here), source="cwd")
-        return here
-    rows = _recent()
-    if not rows:
-        raise Stop("还没有素材库。", fix="运行: act.py init <你的素材文件夹>",
-                   ask="你的素材放在哪个文件夹？（移动硬盘、NAS 都可以）")
-    live = [r for r in rows if _reachable(r["path"])]
-    cands = [{"path": r["path"], "reachable": _reachable(r["path"]),
-              "label": _label(r["path"]) if _reachable(r["path"]) else f"{r['path']}（现在连不上）"} for r in rows]
-    if not _reachable(rows[0]["path"]):
-        raise LibraryChoice(f"最近用的素材库现在连不上：{rows[0]['path']}。不会换到别的库，也不会新建空库。",
-                            fix=("接上移动硬盘 / 连上 NAS 后重试，原来的进度都在；要换库，"
-                                 "cd 进那个素材文件夹再运行，或加 --library \"<文件夹>\""),
-                            ask="素材所在的硬盘或 NAS 现在连着吗？还是这次要用别的库？", candidates=cands)
-    if len(live) > 1:
-        raise LibraryChoice("这台电脑上有好几个素材库，当前文件夹不在任何一个里面，不能替你猜。",
-                            fix="cd 进要做的那个素材文件夹再运行，或加 --library \"<文件夹>\"",
-                            ask="这次做哪一个？" + "；".join(c["label"] for c in cands if c["reachable"]),
-                            candidates=cands)
-    root = _norm(live[0]["path"])
-    CONTEXT.update(library=str(root), source="recent")
-    return root
-
-
-cm.library_root = library_root  # every ClipMind command run through act.py resolves the library the same way
-
-_cm_walk_videos = cm.walk_videos
-
-
-def _walk_videos(root):
-    """ClipMind skips our own outputs by absolute path. A library copied or moved to another folder/computer
-    would then offer its finished videos as new footage; match outputs by their path inside the library too."""
-    tails = [str(r).replace("\\", "/") for r in cm.ledger_of(root).get("renders", [])]
-    for p, rel in _cm_walk_videos(root):
-        if any(t.endswith("/" + rel) for t in tails):
-            continue
-        yield p, rel
-
-
-cm.walk_videos = _walk_videos
-
-
-def project_info(root=None):
-    """Who this output is about: library path, products, and how it was picked."""
-    root = Path(root or CONTEXT.get("library") or ".")
-    return {"library": str(root), "products": [x for x in products_of(root) if x != "示例产品"],
-            "picked_by": SOURCE_NAMES.get(CONTEXT.get("source"), CONTEXT.get("source"))}
 FORMATS = {"9:16": (1080, 1920), "3:4": (1080, 1440), "4:5": (1080, 1350), "1:1": (1080, 1080),
            "16:9": (1920, 1080), "4:3": (1440, 1080)}
 
@@ -643,6 +518,77 @@ def approval_of(led, pid, ver, trial):
     return None
 
 
+# ---------- which plan this is, and which director task it belongs to ----------
+# Trials, OKs, finals and shot uses are keyed by the plan id. Before 0.3.2 that was the title (or file name), so two
+# different plans with the same title shared one record. Now the id is written into plan.json on its first render
+# and registered with the plan file; an old plan keeps its title as id, so its records still match.
+
+def plan_identity(root, plan, plan_path, led=None):
+    """(plan id, warning or None). Read-only: `adopt_plan` writes it down."""
+    if isinstance(plan.get("plan_id"), str) and plan["plan_id"].strip():
+        return plan["plan_id"].strip(), None
+    base = plan.get("title") or Path(plan_path).stem
+    me = str(Path(plan_path).resolve())
+    led = led if led is not None else load(data_dir(root) / "ledger.json", {})
+    owner = ((led.get("plans") or {}).get(base) or {}).get("plan_file")
+    old_trial = (led.get("trials") or {}).get(base)
+    if not owner and isinstance(old_trial, dict):
+        owner = old_trial.get("plan_file")  # 0.2.2–0.3.1 ledgers: the trial remembers its plan file
+    if owner and owner != me and Path(owner).is_file():
+        pid = f"{base}-{hashlib.sha256(me.encode()).hexdigest()[:6]}"
+        return pid, (f"{Path(plan_path).name} 和 {owner} 用了同一个标题「{base}」，这份计划的记录改记在 {pid} 下，"
+                     "两份的试片、确认和用量不会再串")
+    return base, None
+
+
+def task_of(root, plan, base, voice=None):
+    """The director task (brief folder) this plan's script came from, or None. plan["task"] wins."""
+    if isinstance(plan.get("task"), str) and plan["task"].strip():
+        return plan["task"].strip()
+    script = (voice or {}).get("script")
+    if not script:
+        return None
+    try:
+        import director  # noqa: E402  (script-write is installed next to content-library)
+    except ImportError:
+        sys.path.insert(0, str(HERE.parents[2] / "script-write" / "scripts"))
+        try:
+            import director  # noqa: F811
+        except ImportError:
+            return None
+    target = Path(script).resolve()
+    for bp in director.find_briefs(root):
+        try:
+            b = json.loads(bp.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        sel = b.get("selected") or {}
+        if sel.get("script") and (root / sel["script"]).resolve() == target:
+            return b.get("task_id") or bp.parent.name
+    return None
+
+
+def adopt_plan(root, plan, plan_path, voice=None):
+    """Give the plan a stable id (and its task, when known), write both into plan.json and register the file.
+    Only adds keys; nothing that changes the picture or sound, so the version id stays the same."""
+    with Lock(root):
+        led = load(data_dir(root) / "ledger.json", {"schema": SCHEMA, "uses": []})
+        pid, warn = plan_identity(root, plan, plan_path, led)
+        task = task_of(root, plan, Path(plan_path).resolve().parent, voice)
+        reg = led.setdefault("plans", {})
+        me = str(Path(plan_path).resolve())
+        if (reg.get(pid) or {}).get("plan_file") != me or (task and reg[pid].get("task") != task):
+            reg[pid] = {"plan_file": me, "title": plan.get("title"), "task": task, "at": now()}
+            save(data_dir(root) / "ledger.json", led)
+    add = {k: v for k, v in (("plan_id", pid), ("task", task)) if v and plan.get(k) != v}
+    if add:
+        plan.update(add)
+        tmp = Path(plan_path).with_suffix(".json.tmp")
+        tmp.write_text(json.dumps(plan, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+        os.replace(tmp, plan_path)
+    return pid, task, warn
+
+
 def check_plan(root, plan, base, warns=None, mism=None):
     """Problems that stop a render go in the returned list; things worth telling the user go in `warns`."""
     warns = [] if warns is None else warns
@@ -794,7 +740,9 @@ def cmd_render(a):
     dst = Path(a.out).expanduser().resolve()
     if dst.exists() and not a.overwrite:
         raise Stop(f"{dst} 已存在，换个名字或加 --overwrite")
-    pid = plan.get("title") or Path(a.plan).stem
+    pid, task, id_warn = adopt_plan(root, plan, a.plan, voice)
+    if id_warn:
+        plan_warns.append({"say": id_warn})
     ver, ver_parts = version_of(root, plan, base, voice, idx, (W, H), FPS)
     has_gaps = any(missing_of(ln) for ln in plan["lines"])
     led0 = load(data_dir(root) / "ledger.json", {"uses": []})
@@ -1017,7 +965,7 @@ def cmd_approve(a):
     if errs:
         out({"ok": False, "problems": errs, "project": project_info(root)})
         sys.exit(1)
-    pid = plan.get("title") or Path(a.plan).stem
+    pid, _, _ = adopt_plan(root, plan, a.plan, voice)
     fps = int(a.fps or plan.get("fps", 30))
     ver, parts = version_of(root, plan, base, voice, idx, frame_size(a.format or plan.get("format")), fps)
     if any(missing_of(ln) for ln in plan["lines"]):
@@ -1193,7 +1141,7 @@ def _warnings(a):
     idx = None
     for pf in _files_under(root, "plan*.json"):
         plan = load(pf, {})
-        pid = plan.get("title") or pf.stem
+        pid = plan_identity(root, plan, pf)[0]
         if pid in booked:
             continue
         lines = plan.get("lines", []) if isinstance(plan.get("lines"), list) else []
@@ -1298,14 +1246,14 @@ def _next_step(a):
         return out(_step("match", "配音好了，我让分镜师给每句台词挑镜头。", skill="script-match"))
     led = load(d / "ledger.json", {"uses": []})
     done_plans = {u.get("plan") for u in led.get("uses", [])}
-    todo = [p for p in plans if (load(p, {}).get("title") or p.stem) not in done_plans]
+    todo = [p for p in plans if plan_identity(root, load(p, {}), p, led)[0] not in done_plans]
     if todo:
         plan_file = todo[0]
         plan = load(plan_file, {})
         gaps = [ln.get("missing") for ln in plan.get("lines", []) if isinstance(ln.get("missing"), str) and ln["missing"].strip()]
         extra = {"note": f"分镜里有 {len(gaps)} 句缺镜头（{'；'.join(gaps[:3])}）：会先出字卡占位并生成补拍清单；"
                          "场景类可以交给 ai-shot，产品特写只能补拍"} if gaps else {}
-        pid = plan.get("title") or plan_file.stem
+        pid = plan_identity(root, plan, plan_file, led)[0]
         fmt = plan.get("format")
         # 先确认计划本身还成立（台词=配音=稿子、镜头都在），再看试片是不是这一版的（RC-02 / RC-03）
         mism = []

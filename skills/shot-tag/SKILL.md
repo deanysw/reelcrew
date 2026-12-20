@@ -1,8 +1,10 @@
 ---
 name: shot-tag
-description: 场记。逐个查看待打标镜头的预览图，按统一标签格式写出画面内容、产品、用途和可用性，校验后写入素材库。用户说“打标/给镜头贴标签”时使用。
+description: 旧名字，兼容保留。和 clipmind-tag 是同一件事（给镜头打标签）。只在用户点名 shot-tag 时使用；用户只是说要打标时，用 clipmind-tag。
 ---
-# 场记（shot-tag）
+# 场记（shot-tag，旧名字）
+
+> 这个 Skill 只为兼容旧说法保留，以后会去掉。打标现在由 ClipMind 的 `clipmind-tag` 负责，标签格式和校验完全一样。
 
 脚本：`<skills 文件夹>/content-library/scripts/act.py`。标签格式见 `content-library/references/tag-schema.md`（开工前必读）。
 
