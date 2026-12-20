@@ -2,8 +2,9 @@
 """Voiceover: one script file -> one audio file per line.
 
 Providers:
-  elevenlabs  (recommended) natural voices, paid, needs an API key
-  system      free, offline: macOS `say` / Linux `espeak-ng`; good for drafts
+  kokoro      (default, free) open-source neural voices, offline, no key; first use downloads ~350 MB
+  elevenlabs  most natural, paid, needs an API key
+  system      free, offline: macOS `say` / Linux `espeak-ng`; robotic, only a fallback
   import      any other tool or a human recording: bring your own audio files
 
 Each non-empty line of the script becomes line-NN.mp3 plus manifest.json, so
@@ -25,6 +26,27 @@ STATUS_FILE = CONF_DIR / "voice-status.json"   # last known ElevenLabs balance; 
 # Paid audio is kept per machine, not per script folder: moving a script or switching libraries never pays twice
 CACHE_DIR = Path(os.environ.get("XDG_CACHE_HOME", Path.home() / ".cache")) / "reelcrew" / "voice"
 DEFAULT_MODEL = "eleven_multilingual_v2"
+
+# Kokoro (Apache-2.0): runs in its own small Python environment so the user's Python is never touched
+DATA_DIR = Path(os.environ.get("XDG_DATA_HOME", Path.home() / ".local" / "share")) / "reelcrew"
+KOKORO_DIR = Path(os.environ.get("REELCREW_KOKORO_DIR", DATA_DIR / "kokoro"))
+KOKORO_MODEL = "kokoro-v1.0"
+KOKORO_URL = "https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.0/"
+KOKORO_FILES = {"kokoro-v1.0.onnx": "7d5df8ecf7d4b1878015a32686053fd0eebe2bc377234608764cc0ef3636a6c5",
+                "voices-v1.0.bin": "bca610b8308e8d99f32e6fe4197e7ec01679264efed0cac9140fe9c29f1fbf7d"}
+KOKORO_PIP = ["kokoro-onnx==0.6.1", "soundfile"]
+# name the user picks -> (Kokoro voice id, language, what it sounds like)
+KOKORO_VOICES = {
+    "heart":   ("af_heart", "en-us", "女声，温暖自然，像朋友在推荐（默认）"),
+    "bella":   ("af_bella", "en-us", "女声，明亮有活力"),
+    "nicole":  ("af_nicole", "en-us", "女声，轻声细语，偏 ASMR，语速慢"),
+    "michael": ("am_michael", "en-us", "男声，沉稳"),
+    "fenrir":  ("am_fenrir", "en-us", "男声，有力、偏年轻"),
+    "xiaoxiao": ("zf_xiaoxiao", "cmn", "中文女声（试用，效果不如英文）"),
+    "yunxi":   ("zm_yunxi", "cmn", "中文男声（试用，效果不如英文）"),
+}
+KOKORO_DEFAULT, KOKORO_DEFAULT_ZH = "heart", "xiaoxiao"
+SAMPLE_TEXT = "Okay, I didn't expect this to be so handy. Let me show you how I use it every day."
 
 
 def out(obj):
@@ -55,7 +77,7 @@ def ask_key():
     if sys.stdin.isatty() and sys.stderr.isatty():
         print("这一步要用 ElevenLabs 配音，但还没有 API Key。", file=sys.stderr)
         print(f"  有的话：直接粘贴回车（不会显示，只存本机）。没有可以去这里免费注册拿一个：{GET_KEY}", file=sys.stderr)
-        print("  不想用 ElevenLabs：直接回车，然后改用 --provider system（免费系统声音）或 import（自己录的）。", file=sys.stderr)
+        print("  不想用 ElevenLabs：直接回车，然后改用 --provider kokoro（免费 AI 声音）或 import（自己录的）。", file=sys.stderr)
         k = getpass.getpass("ElevenLabs API Key: ").strip()
         if k:
             save_key(k)
@@ -65,7 +87,7 @@ def ask_key():
          "ask_user": "这一步要用 ElevenLabs 配音，你有 API Key 吗？",
          "if_yes": f"请在你自己的终端里运行：python3 {script} set-key ，粘贴后回车（不会显示）。别把 Key 发在聊天里。",
          "if_no": [f"去 {GET_KEY} 注册拿一个（有免费额度）",
-                   "先用免费系统声音：make 加 --provider system",
+                   "先用免费的 Kokoro AI 声音：make 加 --provider kokoro（不用 Key）",
                    "用别的工具或自己录：voice.py import"]})
     sys.exit(5)
 
@@ -93,10 +115,10 @@ def request(path, body=None, accept="application/json", quiet=False):
                  fix="不会自动重试，以免重复扣费；网络好了再运行同一条命令，已做好的句子会直接复用")
         detail = e.read()[:300].decode("utf-8", "replace")
         fix = {401: "Key 不对或过期了：运行 voice.py set-key 重新粘贴一个",
-               402: "余额不够了：去 ElevenLabs 充值，或这次先用 --provider system",
+               402: "余额不够了：去 ElevenLabs 充值，或这次先用 --provider kokoro（免费）",
                429: "请求太快或额度用完：等几分钟再跑同一条命令，已做好的句子不会重复扣费"}.get(e.code)
         stop(f"ElevenLabs 返回 {e.code}: {detail}", 3, fix=fix,
-             ask="要不要先用免费系统声音试？" if e.code in (402, 429) else None)
+             ask="要不要先用免费的 Kokoro 声音？" if e.code in (402, 429) else None)
 
 
 
@@ -178,6 +200,155 @@ def system_tts(dst, text, voice):
                        check=True, timeout=120)
 
 
+def _cjk(text):
+    return any("\u4e00" <= ch <= "\u9fff" for ch in text)
+
+
+def has_key():
+    return bool(os.environ.get("ELEVENLABS_API_KEY") or (KEY_FILE.is_file() and KEY_FILE.read_text(encoding="utf-8").strip()))
+
+
+def kokoro_voice(name, text=""):
+    """User-facing name (or a raw Kokoro id like af_sarah) -> (id, lang, name)."""
+    if not name or name == "default":
+        name = KOKORO_DEFAULT_ZH if _cjk(text) else KOKORO_DEFAULT
+    if name in KOKORO_VOICES:
+        vid, lang, _ = KOKORO_VOICES[name]
+        return vid, lang, name
+    if len(name) > 3 and name[2] == "_" and name[0] in "abzejfhip":
+        return name, {"a": "en-us", "b": "en-gb", "z": "cmn", "e": "es", "j": "ja", "f": "fr-fr", "h": "hi",
+                      "i": "it", "p": "pt-br"}[name[0]], name
+    stop(f"没有叫「{name}」的免费声音。可选：{'、'.join(KOKORO_VOICES)}",
+         fix="运行 voice.py voices --provider kokoro 看每个声音的介绍，或 voice.py samples 生成试听")
+
+
+def _py_ok(exe):
+    try:
+        v = subprocess.run([exe, "-c", "import sys;print('%d.%d'%sys.version_info[:2])"], capture_output=True,
+                           text=True, timeout=30).stdout.strip()
+        major, minor = map(int, v.split("."))
+        return major == 3 and 10 <= minor <= 13
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return False
+
+
+def _venv_python():
+    return KOKORO_DIR / "venv" / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
+
+
+def _say(msg):
+    print(msg, file=sys.stderr, flush=True)
+
+
+class KokoroUnavailable(Exception):
+    def __init__(self, msg, fix):
+        super().__init__(msg)
+        self.fix = fix
+
+
+def kokoro_ready():
+    return _venv_python().is_file() and (KOKORO_DIR / "ready.json").is_file() and all(
+        (KOKORO_DIR / f).is_file() for f in KOKORO_FILES)
+
+
+def kokoro_setup():
+    """First use: a private Python environment + the model files (~350 MB). Safe to run again; resumes."""
+    if kokoro_ready():
+        return
+    KOKORO_DIR.mkdir(parents=True, exist_ok=True)
+    py = _venv_python()
+    if not py.is_file():
+        base = next((c for c in [sys.executable] + [shutil.which(n) for n in
+                                                    ("python3.12", "python3.11", "python3.13", "python3.10", "python3")]
+                     if c and _py_ok(c)), None)
+        _say("第一次用免费 AI 配音（Kokoro），正在准备环境，只需要一次……")
+        if base:
+            subprocess.run([base, "-m", "venv", str(KOKORO_DIR / "venv")], check=True, timeout=600)
+        elif shutil.which("uv"):
+            subprocess.run(["uv", "venv", "--python", "3.12", str(KOKORO_DIR / "venv")], check=True, timeout=1200)
+            subprocess.run(["uv", "pip", "install", "--python", str(py), "pip"], check=True, timeout=600)
+        else:
+            raise KokoroUnavailable("免费 AI 配音需要 Python 3.10–3.13，这台电脑上没找到",
+                                    "装一个 Python 3.12（https://www.python.org/downloads/ 或 brew install python@3.12）后重跑；"
+                                    "这次也可以先用 --provider system 或 import")
+    if not (KOKORO_DIR / "deps.ok").is_file():
+        _say("正在安装 Kokoro 配音组件……")
+        r = subprocess.run([str(py), "-m", "pip", "install", "-q", "--disable-pip-version-check"] + KOKORO_PIP,
+                           capture_output=True, text=True, timeout=1800)
+        if r.returncode:
+            raise KokoroUnavailable(f"安装 Kokoro 组件失败：{(r.stderr or r.stdout).strip()[-300:]}",
+                                    "检查网络后重跑同一条命令（会接着装）；这次也可以先用 --provider system 或 import")
+        (KOKORO_DIR / "deps.ok").write_text(" ".join(KOKORO_PIP), encoding="utf-8")
+    for name, digest in KOKORO_FILES.items():
+        dst = KOKORO_DIR / name
+        if dst.is_file():
+            continue
+        _say(f"正在下载 Kokoro 声音模型 {name}（只下载一次）……")
+        part = dst.with_suffix(dst.suffix + ".part")
+        try:
+            with urllib.request.urlopen(KOKORO_URL + name, timeout=120) as r, open(part, "wb") as f:
+                shutil.copyfileobj(r, f, 1 << 20)
+        except (urllib.error.URLError, TimeoutError, OSError) as e:
+            raise KokoroUnavailable(f"下载声音模型失败：{e}", "网络好了重跑同一条命令；这次也可以先用 --provider system 或 import")
+        h = hashlib.sha256()
+        with open(part, "rb") as f:
+            for chunk in iter(lambda: f.read(1 << 20), b""):
+                h.update(chunk)
+        if h.hexdigest() != digest:
+            part.unlink(missing_ok=True)
+            raise KokoroUnavailable(f"下载的 {name} 校验不对（可能没下完整）", "重跑同一条命令会重新下载")
+        part.replace(dst)
+    (KOKORO_DIR / "ready.json").write_text(json.dumps({"model": KOKORO_MODEL, "pip": KOKORO_PIP}), encoding="utf-8")
+
+
+def kokoro_tts(jobs, voice, speed=1.0):
+    """jobs: [(text, mp3 path)]. One worker process loads the model once for all lines."""
+    kokoro_setup()
+    by_voice = {}
+    for text, dst in jobs:
+        by_voice.setdefault(kokoro_voice(voice, text)[:2], []).append((text, dst))
+    with tempfile.TemporaryDirectory() as td:
+        for (vid, lang), group in by_voice.items():
+            req = {"model": str(KOKORO_DIR / "kokoro-v1.0.onnx"), "voices": str(KOKORO_DIR / "voices-v1.0.bin"),
+                   "voice": vid, "lang": lang, "speed": speed,
+                   "jobs": [{"text": t, "out": str(Path(td) / f"{i}.wav")} for i, (t, _) in enumerate(group)]}
+            r = subprocess.run([str(_venv_python()), str(Path(__file__).with_name("kokoro_tts.py"))],
+                               input=json.dumps(req), capture_output=True, text=True, timeout=1800)
+            if r.returncode:
+                raise KokoroUnavailable(f"Kokoro 配音出错：{(r.stderr or r.stdout).strip()[-300:]}",
+                                        "重跑同一条命令；还不行就先用 --provider system 或 import")
+            for i, (_, dst) in enumerate(group):
+                subprocess.run(["ffmpeg", "-nostdin", "-v", "error", "-y", "-i", str(Path(td) / f"{i}.wav"),
+                                "-q:a", "2", str(dst)], check=True, timeout=120)
+
+
+def resolve_provider(a):
+    """auto: ElevenLabs only when the user has a key AND named an ElevenLabs voice; otherwise free Kokoro."""
+    if a.provider != "auto":
+        return a.provider
+    named_kokoro = a.voice in KOKORO_VOICES or (len(a.voice) > 3 and a.voice[2] == "_")
+    return "elevenlabs" if has_key() and a.voice != "default" and not named_kokoro else "kokoro"
+
+
+def cmd_samples(a):
+    """One short clip per free voice, so the user can listen and pick."""
+    if not shutil.which("ffmpeg"):
+        stop("需要 FFmpeg（运行 content-library 的 act.py setup 自动安装）")
+    dst = Path(a.out).expanduser().resolve()
+    dst.mkdir(parents=True, exist_ok=True)
+    names = [n for n in KOKORO_VOICES if KOKORO_VOICES[n][1] == "en-us"] if not a.all else list(KOKORO_VOICES)
+    try:
+        jobs = []
+        for n in names:
+            text = a.text or ("这个小东西比我想的好用多了，我每天都在用。" if KOKORO_VOICES[n][1] == "cmn" else SAMPLE_TEXT)
+            kokoro_tts([(text, dst / f"{n}.mp3")], n, a.speed)
+            jobs.append({"voice": n, "file": str(dst / f"{n}.mp3"), "sounds": KOKORO_VOICES[n][2]})
+    except KokoroUnavailable as e:
+        stop(str(e), fix=e.fix)
+    out({"ok": True, "folder": str(dst), "samples": jobs,
+         "ask_user": "听一下这几个声音，喜欢哪个？配音时用 --voice <名字>"})
+
+
 def cmd_import(a):
     """Use audio made anywhere else: one file per script line, in name order."""
     lines = script_lines(a.script)
@@ -218,25 +389,60 @@ def cmd_make(a):
     # reuse a line only if its file is still the one this tool made (a swapped file is made again, not re-blessed)
     done = {l["fp"]: l for l in old.get("lines", []) if (dst / l["file"]).is_file()
             and (not l.get("sha256") or sha256_of(dst / l["file"]) == l["sha256"])}
-    model = a.model if a.provider == "elevenlabs" else a.provider
-    if (a.dry_run or a.provider == "system") and not shutil.which("ffmpeg"):
+    a.provider = provider = resolve_provider(a)
+    fallback = None
+    if provider == "kokoro" and not a.dry_run:
+        try:
+            kokoro_setup()
+        except KokoroUnavailable as e:
+            if a.provider_asked == "kokoro":
+                stop(str(e), fix=e.fix)
+            fallback = f"{e}，这次先用系统声音（听起来比较机械）。{e.fix}"
+            _say(fallback)
+            a.provider = provider = "system"
+    if provider == "kokoro" and not a.dry_run:
+        vid, _, vname = kokoro_voice(a.voice, " ".join(lines))
+        a.voice = vname if a.voice in ("default", "") else a.voice
+    model = a.model if provider == "elevenlabs" else (f"{KOKORO_MODEL}|{a.speed}" if provider == "kokoro" else provider)
+    if (a.dry_run or provider in ("system", "kokoro")) and not shutil.which("ffmpeg"):
         stop("需要 FFmpeg（运行 content-library 的 act.py setup 自动安装）")
     total = sum(len(l) for l in lines)
     if not a.dry_run and a.provider == "elevenlabs" and total > a.max_chars:
         stop(f"本次 {total} 字符，超过 --max-chars {a.max_chars}。确认后调大再跑。")
     made, reused, rows = 0, 0, []
+    if provider == "kokoro" and not a.dry_run:  # make all missing lines in one go (the model loads once)
+        # new audio lands under its fingerprint first, so it never overwrites a file another line still reuses
+        todo = {fingerprint(t, a.voice, model): t for t in lines if fingerprint(t, a.voice, model) not in done}
+        todo = [(t, dst / f".new-{fp}.mp3") for fp, t in todo.items()]
+        try:
+            if todo:
+                kokoro_tts(todo, a.voice, a.speed)
+        except KokoroUnavailable as e:
+            stop(str(e), fix=e.fix)
+    # lines may have moved: keep a copy of every reusable file before any line-NN.mp3 is rewritten
+    stash_dir = tempfile.TemporaryDirectory()
+    stash = {}
+    for fp_, l in done.items():
+        stash[fp_] = Path(stash_dir.name) / f"{fp_}.mp3"
+        shutil.copyfile(dst / l["file"], stash[fp_])
     for i, text in enumerate(lines, 1):
         fp = fingerprint(text, a.voice, model + ("|dry" if a.dry_run else ""))
         name = f"line-{i:02d}.mp3"
         if fp in done:
-            prev = dst / done[fp]["file"]
-            if prev.name != name:
+            prev = stash.get(fp) or dst / done[fp]["file"]
+            if prev != dst / name:
                 shutil.copyfile(prev, dst / name)
             reused += 1
         elif a.dry_run:
             silent(dst / name, text)
             made += 1
-        elif a.provider == "system":
+        elif provider == "kokoro":
+            new = dst / f".new-{fp}.mp3"
+            if new.is_file():
+                new.replace(dst / name)
+                done[fp] = {"file": name}
+            made += 1
+        elif provider == "system":
             system_tts(dst / name, text, a.voice)
             made += 1
         elif (CACHE_DIR / f"{fp}.mp3").is_file():
@@ -255,10 +461,11 @@ def cmd_make(a):
                 pass
             made += 1
         rows.append({"n": i, "text": text, "file": name, "fp": fp, "chars": len(text), "sha256": sha256_of(dst / name)})
-        man_path.write_text(json.dumps({"provider": a.provider, "voice": a.voice, "model": model, "dry_run": a.dry_run,
+        man_path.write_text(json.dumps({"provider": provider, "voice": a.voice, "model": model, "dry_run": a.dry_run,
                                         "script": str(Path(a.script).resolve()), "lines": rows},
                                        ensure_ascii=False, indent=1), encoding="utf-8")
     out({"ok": True, "folder": str(dst), "lines": len(rows), "new": made, "reused": reused,
+         "provider": provider, "voice": a.voice, **({"fallback": fallback} if fallback else {}),
          "chars_billed": 0 if (a.dry_run or a.provider != "elevenlabs") else sum(r["chars"] for r in rows) - sum(
              r["chars"] for r in rows if r["fp"] in done),
          "note": "试跑（静音占位，没有扣费），放在单独的「-试配」文件夹，不会覆盖正式配音" if a.dry_run else "完成",
@@ -276,13 +483,23 @@ def main():
     p = argparse.ArgumentParser(prog="voice.py")
     sub = p.add_subparsers(dest="cmd", required=True)
     sub.add_parser("set-key")
-    sub.add_parser("voices")
+    s = sub.add_parser("voices", help="列出可用声音：默认列 ElevenLabs；--provider kokoro 列免费声音")
+    s.add_argument("--provider", choices=["elevenlabs", "kokoro"], default="elevenlabs")
+    s = sub.add_parser("samples", help="免费声音每个生成一段试听，让用户挑")
+    s.add_argument("--out", default="声音试听")
+    s.add_argument("--text", help="试听用的台词（默认一句英文）")
+    s.add_argument("--speed", type=float, default=1.0)
+    s.add_argument("--all", action="store_true", help="连中文声音一起")
+    sub.add_parser("setup", help="提前装好免费 AI 配音（Kokoro，约 350 MB），以后配音不用等")
     sub.add_parser("balance", help="查 ElevenLabs 余额和重置日期；结果同时存到 ~/.config/reelcrew/voice-status.json，制片会据此提醒余额不足")
     s = sub.add_parser("make")
     s.add_argument("script", help="脚本 .txt，一行一句")
-    s.add_argument("--provider", choices=["elevenlabs", "system"], default="elevenlabs",
-                   help="elevenlabs（推荐，效果最好）或 system（免费离线，适合打草稿）")
-    s.add_argument("--voice", default="default", help="ElevenLabs 的 voice_id（用 voices 查）；system 用系统声音名")
+    s.add_argument("--provider", choices=["auto", "kokoro", "elevenlabs", "system"], default="auto",
+                   help="auto（默认）：有 ElevenLabs Key 并指定了它的 voice_id 就用 ElevenLabs，否则用免费的 Kokoro；"
+                        "kokoro（免费、自然）；elevenlabs（付费、最自然）；system（系统声音，比较机械）")
+    s.add_argument("--voice", default="default",
+                   help=f"Kokoro 声音名：{'/'.join(KOKORO_VOICES)}（默认 {KOKORO_DEFAULT}）；ElevenLabs 的 voice_id；system 用系统声音名")
+    s.add_argument("--speed", type=float, default=1.0, help="Kokoro 语速，1.0 正常，0.9 慢一点")
     s.add_argument("--model", default=os.environ.get("ELEVENLABS_MODEL", DEFAULT_MODEL))
     s.add_argument("--out", help="输出文件夹（默认与脚本同名）")
     s.add_argument("--stability", type=float, default=0.45)
@@ -292,10 +509,22 @@ def main():
     s.add_argument("script"); s.add_argument("audio", help="音频文件夹，一句一个文件，按文件名排序")
     s.add_argument("--out")
     a = p.parse_args()
+    if a.cmd == "make":
+        a.provider_asked = a.provider
+    if a.cmd == "voices" and a.provider == "kokoro":
+        return out([{"voice": n, "sounds": d, "language": lang, "default": n in (KOKORO_DEFAULT, KOKORO_DEFAULT_ZH)}
+                    for n, (_, lang, d) in KOKORO_VOICES.items()])
+    if a.cmd == "setup":
+        try:
+            kokoro_setup()
+        except KokoroUnavailable as e:
+            stop(str(e), fix=e.fix)
+        return out({"ok": True, "kokoro": str(KOKORO_DIR), "voices": list(KOKORO_VOICES)})
     if a.cmd == "make" and a.provider == "elevenlabs" and a.voice == "default" and not a.dry_run:
         api_key()  # 先确认有没有 Key（没有就问），再要声音
         stop("ElevenLabs 需要 --voice <voice_id>，先运行 voices 查看")
-    {"import": cmd_import, "set-key": cmd_set_key, "voices": cmd_voices, "balance": cmd_balance, "make": cmd_make}[a.cmd](a)
+    {"import": cmd_import, "set-key": cmd_set_key, "voices": cmd_voices, "balance": cmd_balance, "make": cmd_make,
+     "samples": cmd_samples}[a.cmd](a)
 
 
 if __name__ == "__main__":
