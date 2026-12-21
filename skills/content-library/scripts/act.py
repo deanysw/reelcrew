@@ -964,7 +964,7 @@ def cmd_render(a):
         pulse_iv, pulse_phase = None, None
         if plan.get("pulse") == "beat" and plan.get("bgm"):
             pulse_iv, pulse_phase = fx.bgm_beat((base / plan["bgm"]).resolve())
-            while pulse_iv and pulse_iv < 0.8:
+            while pulse_iv and pulse_iv < 0.45:   # every beat when it is not too fast (0.5.0 sample: 1.1 s felt weak)
                 pulse_iv *= 2
         if plan.get("pulse") and not pulse_iv:
             pulse_iv = float(plan["pulse"]) if isinstance(plan["pulse"], (int, float)) and not isinstance(plan["pulse"], bool) else 1.0

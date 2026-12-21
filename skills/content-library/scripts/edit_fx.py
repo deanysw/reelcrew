@@ -263,7 +263,7 @@ def title_filter(title, W, H, fontfile, td, regular=None):
     cjk = sum(1 for ch in text if ord(ch) > 0x2E80) > len(text) / 3
     fs = int(W * (0.085 if not cjk else 0.075))
     if (title.get("style") or "outline") == "thin":
-        fs = int(W * 0.055)
+        fs = int(W * 0.062)
     while True:   # 两行放不下就缩小字号，最小到画面宽度的 5%
         per = max(6, int(W * 0.86 / (fs * (1.0 if cjk else 0.56))))
         lines = _wrap(text, per)
@@ -277,7 +277,7 @@ def title_filter(title, W, H, fontfile, td, regular=None):
         return str(x).replace("\\", "/").replace(":", "\\:").replace("'", "\\'")
     look = {"outline": "fontcolor=white:borderw=%d:bordercolor=black" % max(4, fs // 12),
             "box": "fontcolor=black:box=1:boxcolor=white@0.92:boxborderw=%d" % (fs // 3),
-            "thin": "fontcolor=white:shadowcolor=black@0.45:shadowx=2:shadowy=2"}[style]
+            "thin": "fontcolor=white:shadowcolor=black@0.6:shadowx=3:shadowy=3:box=1:boxcolor=black@0.25:boxborderw=%d" % (fs // 3)}[style]
     parts = []
     for k, line in enumerate(lines):   # one drawtext per line, so every line is centred on its own
         tf = Path(td) / f"title-{k}.txt"
@@ -379,8 +379,8 @@ def audio_graph(n_inputs_before, has_voice, has_bgm, bgm_volume, duck, sfx_input
 
 # ---------- 0.5.0 剪辑风格：调色、柔和转场、节拍放大、大字幕、分屏 ----------
 LOOKS = {  # 调色：都是 FFmpeg 自带滤镜
-    "warm": "eq=contrast=1.04:saturation=1.08:gamma=1.02,colorbalance=rs=0.05:gs=0.01:bs=-0.05:rm=0.03:bm=-0.03,vignette=angle=PI/6",
-    "cool": "eq=contrast=1.05:saturation=0.95,colorbalance=rs=-0.04:bs=0.05,vignette=angle=PI/6",
+    "warm": "eq=contrast=1.04:saturation=1.08:gamma=1.02,colorbalance=rs=0.05:gs=0.01:bs=-0.05:rm=0.03:bm=-0.03,vignette=angle=PI/9",
+    "cool": "eq=contrast=1.05:saturation=0.95,colorbalance=rs=-0.04:bs=0.05,vignette=angle=PI/9",
     "punchy": "eq=contrast=1.12:saturation=1.22,unsharp=5:5:0.5",
 }
 
@@ -438,13 +438,13 @@ def bgm_beat(path):
 
 def pulse_cuts(t_in, length, interval, phase):
     """镜头里面按节拍放大/还原：返回 [(镜头内起点, 长度, 放大倍数)]。"""
-    if not interval or length < interval * 1.2:
+    if not interval or length < interval * 0.9:
         return [(0.0, length, 1.0)]
     marks, k = [], 0
     first = phase + interval * math.ceil(max(0.0, t_in - phase) / interval) if phase is not None else t_in
     t = first
     while t < t_in + length - interval * 0.5:
-        if t - t_in > interval * 0.5:
+        if t - t_in > interval * 0.35:
             marks.append(t - t_in)
         t += interval
     edges = [0.0] + marks + [length]
@@ -518,5 +518,5 @@ def split_vf(W, H, FPS, label, fontfile, top):
             return str(x).replace("\\", "/").replace(":", "\\:").replace("'", "\\'")
         fs = int(W * 0.05)
         f += (f",drawtext=fontfile='{esc(fontfile)}':text='{esc(label)}':expansion=none:fontsize={fs}:fontcolor=black"
-              f":box=1:boxcolor=white@0.9:boxborderw={fs // 3}:x={fs // 2}:y={fs // 2 if top else fs // 2}")
+              f":box=1:boxcolor=white@0.9:boxborderw={fs // 3}:x={fs // 2}:y={int(H * 0.09) if top else fs // 2}")
     return f
