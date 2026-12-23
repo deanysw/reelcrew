@@ -4,7 +4,7 @@ set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
 # ClipMind is the shot library every role uses: https://github.com/deanysw/clipmind
 # Pinned: each ReelCrew version is tested against one ClipMind release. Change together with the check in act.py.
-cm_tag="v0.3.2"
+cm_tag="v0.4.0"
 cm="$here/vendor/clipmind"
 if [ -d "$cm/.git" ]; then
   { git -C "$cm" fetch -q --depth 1 origin tag "$cm_tag" && git -C "$cm" -c advice.detachedHead=false checkout -q "$cm_tag"; } \

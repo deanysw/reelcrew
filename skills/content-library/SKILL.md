@@ -23,6 +23,7 @@ description: ReelCrew 主脚本 act.py 的所在位置（体检、制片 next、
 - `act.py next`：看现在到哪一步、下一步做什么（制片 producer 用它带新手）。
 - `act.py find "关键词" [--product 名] [--usage hook|pain|demo|proof|scene|cta]`：找可用镜头，默认只返回「可直接使用」且没用满的。
 - `act.py show <镜头id>`：镜头详情、原片位置、预览图。
+- `act.py board`：打开看板，让用户在浏览器里自己翻镜头、挑镜头。返回的 `say` 可以直接转述；打不开时请用户在自己的终端运行 `act.py board --foreground`。
 - `act.py usage`：多少镜头还没用过、多少已用满。
 
 ## 规则
