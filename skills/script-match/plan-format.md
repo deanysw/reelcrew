@@ -26,4 +26,5 @@
 - **字幕默认不加**。用户要字幕时，在 plan 里写 `"captions": true`。`lines[].caption` 是字幕文字，默认用 `text`。
 - `bgm` 可选，有配音时默认音量 0.12。`gap` 句间停顿秒数，默认 0.15。
 - `format`：画幅，`9:16`（默认）`3:4`（小红书）`4:5` `1:1` `16:9` `4:3`，或直接写 `1080x1440`。`fps` 默认 30。
-- `caption_style`（开了字幕才有用）：libass 样式，默认 `Fontsize=13,Outline=2,Shadow=0,MarginV=70,Bold=1`。
+- `caption_position`（开了字幕才有用）：`bottom`（默认，偏下）、`middle`、`top`（最上面）。字幕挡住产品时先改这个。
+- `caption_style`（开了字幕才有用）：libass 样式，默认 `Fontsize=13,Outline=2,Shadow=0,MarginV=70,Bold=1`。位置用 `caption_position` 改，不要在这里写 `Alignment`。

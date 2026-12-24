@@ -310,8 +310,9 @@ def kokoro_setup():
         dst = KOKORO_DIR / name
         if dst.is_file():
             continue
-        _say(f"正在下载 Kokoro 声音模型 {name}（只下载一次）……")
         part = dst.with_suffix(dst.suffix + ".part")
+        have = part.stat().st_size >> 20 if part.is_file() else 0
+        _say(f"正在下载 Kokoro 声音模型 {name}（只下载一次）……" + (f"上次已下好 {have} MB，接着下" if have else ""))
         for left in (2, 1, 0):
             try:
                 _download(KOKORO_URL + name, part)
