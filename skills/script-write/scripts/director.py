@@ -4,7 +4,7 @@
 动机、构图、说服力这些靠编导自己判断，程序只把拿不准的标成 NEEDS_REVIEW，不替人打分。
 brief 的格式见 ../references/brief-format.md。
 """
-import hashlib, json, re
+import difflib, hashlib, json, re
 from pathlib import Path
 
 import act  # noqa: E402  (script_tool puts content-library/scripts on sys.path first)
@@ -161,6 +161,18 @@ def _squash(t):
     return re.sub(r"\s+", "", str(t or ""))
 
 
+def _in_card(quote, card):
+    """Same words as the card; a full stop the writer added at the end doesn't count as a different quote."""
+    q = _squash(quote).rstrip("。．.，,；;！!")
+    return bool(q) and q in _squash(card)
+
+
+def _closest(quote, card):
+    lines = [x for x in (re.sub(r"^[\s\-*#•]+", "", ln).strip() for ln in card.splitlines()) if x]
+    hit = difflib.get_close_matches(str(quote or ""), lines, n=1, cutoff=0.4)
+    return f"最接近的一句是「{hit[0]}」。" if hit else ""
+
+
 # ---------- brief check ----------
 
 def sha256_text(p):
@@ -206,11 +218,11 @@ def check_brief(root, path):
             continue
         if c["type"] == "product_fact":
             q = c.get("quote")
-            if not q or _squash(q) not in _squash(card):
+            if not _in_card(q, card):
                 errs.append(_issue("FACT_SOURCE_MISSING",
                                    f"主张 {cid}「{c.get('text', '')}」在产品卡「{prod}」里找不到原文 quote"
                                    + (f"「{q}」" if q else ""), claim=cid,
-                                   do="把 quote 改成产品卡里的原话；产品卡没写的事实，先请用户确认并写进 products.md"))
+                                   do=_closest(q, card) + "把 quote 改成产品卡里的原话；产品卡没写的事实，先请用户确认并写进 products.md"))
             else:
                 have = {(n, u) for n, u, _ in quantities(q)}
                 for n, u, raw in quantities(c.get("text", "")):

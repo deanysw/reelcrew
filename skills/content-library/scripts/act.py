@@ -26,13 +26,13 @@ def _find_clipmind():
     sys.exit(2)
 
 
-sys.path.insert(0, _find_clipmind())
+sys.path[:0] = [_find_clipmind(), str(HERE.parent)]  # own folder too: `python3 -I` leaves it out, and director imports act
 import clipmind as cm  # noqa: E402
 from clipmind import (Stop, Lock, now, load, save, library_root, data_dir, index_of, config_of,  # noqa: E402,F401
                       products_of, uses_of, need_ffmpeg, duration, USAGE, RISK)
 
 cm.PROG = "act.py"  # ClipMind's hints name the command the user actually runs
-VERSION = "0.4.1"
+VERSION = "0.4.2"
 SCHEMA = cm.SCHEMA
 CONF_DIR = Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config")) / "reelcrew"
 

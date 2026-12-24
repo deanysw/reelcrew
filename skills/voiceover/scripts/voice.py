@@ -11,7 +11,7 @@ Each non-empty line of the script becomes line-NN.mp3 plus manifest.json, so
 the editor knows exactly how long every sentence is. Lines already made with
 the same text, voice and model are never paid for twice.
 """
-import argparse, datetime, getpass, hashlib, json, os, shutil, subprocess, sys, tempfile, urllib.error, urllib.request
+import argparse, datetime, getpass, hashlib, http.client, json, os, shutil, subprocess, sys, tempfile, time, urllib.error, urllib.request
 from pathlib import Path
 
 sys.dont_write_bytecode = True
@@ -251,6 +251,33 @@ def kokoro_ready():
         (KOKORO_DIR / f).is_file() for f in KOKORO_FILES)
 
 
+def _download(url, part):
+    """Continue `part` where it stopped. Says how far it is every 10%. Raises OSError when cut off."""
+    have = part.stat().st_size if part.is_file() else 0
+    req = urllib.request.Request(url, headers={"Range": f"bytes={have}-"} if have else {})
+    try:
+        r = urllib.request.urlopen(req, timeout=120)
+    except urllib.error.HTTPError as e:
+        if e.code != 416:
+            raise
+        return  # nothing left to fetch; the checksum decides whether the file is good
+    with r:
+        if r.status != 206:
+            have = 0  # this server can't continue, start over
+        total = have + int(r.headers.get("Content-Length") or 0)
+        step = total // 10 or 1 << 62
+        said = have // step
+        with open(part, "ab" if have else "wb") as f:
+            for chunk in iter(lambda: r.read(1 << 20), b""):
+                f.write(chunk)
+                have += len(chunk)
+                if have // step > said:
+                    said = have // step
+                    _say(f"  {have >> 20} / {total >> 20} MB")
+    if have < total:
+        raise OSError(f"只收到 {have >> 20} / {total >> 20} MB")
+
+
 def kokoro_setup():
     """First use: a private Python environment + the model files (~350 MB). Safe to run again; resumes."""
     if kokoro_ready():
@@ -285,11 +312,18 @@ def kokoro_setup():
             continue
         _say(f"正在下载 Kokoro 声音模型 {name}（只下载一次）……")
         part = dst.with_suffix(dst.suffix + ".part")
-        try:
-            with urllib.request.urlopen(KOKORO_URL + name, timeout=120) as r, open(part, "wb") as f:
-                shutil.copyfileobj(r, f, 1 << 20)
-        except (urllib.error.URLError, TimeoutError, OSError) as e:
-            raise KokoroUnavailable(f"下载声音模型失败：{e}", "网络好了重跑同一条命令；这次也可以先用 --provider system 或 import")
+        for left in (2, 1, 0):
+            try:
+                _download(KOKORO_URL + name, part)
+                break
+            except (http.client.HTTPException, OSError) as e:  # URLError and TimeoutError are OSError too
+                have = part.stat().st_size >> 20 if part.is_file() else 0
+                if left:
+                    _say(f"  网络断了一下（{e}），已下好 {have} MB，接着下……")
+                    time.sleep(2)
+                    continue
+                raise KokoroUnavailable(f"下载声音模型 {name} 时断开了：{e}。已下好的 {have} MB 留着",
+                                        "网络好了重跑同一条命令，会从断开的地方接着下；这次也可以先用 --provider system 或 import")
         h = hashlib.sha256()
         with open(part, "rb") as f:
             for chunk in iter(lambda: f.read(1 << 20), b""):
