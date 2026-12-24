@@ -34,13 +34,13 @@ if $W lint "$T/work/bad.txt" >/dev/null; then echo "lint should fail"; exit 1; f
 $V make "$T/work/script.txt" --voice demo --dry-run >/dev/null
 $A check "$T/work/plan.json" >/dev/null
 $A render "$T/work/plan.json" --out "$T/work/out.mp4" >/dev/null
-ffprobe -v error -select_streams v:0 -show_entries stream=width,height -of csv=p=0 "$T/work/out.mp4" | grep -q "1080,1920"
+ffprobe -v error -select_streams v:0 -show_entries stream=width,height -of csv=p=0 "$T/work/out.mp4" | grep -c "1080,1920"
 $A render "$T/work/plan.json" --out "$T/work/xhs.mp4" --format 3:4 --no-ledger >/dev/null
-ffprobe -v error -select_streams v:0 -show_entries stream=width,height -of csv=p=0 "$T/work/xhs.mp4" | grep -q "1080,1440"
+ffprobe -v error -select_streams v:0 -show_entries stream=width,height -of csv=p=0 "$T/work/xhs.mp4" | grep -c "1080,1440"
 $A render "$T/work/plan.json" --out "$T/work/wide.mp4" --format 16:9 --no-ledger >/dev/null
-ffprobe -v error -select_streams v:0 -show_entries stream=width,height -of csv=p=0 "$T/work/wide.mp4" | grep -q "1920,1080"
+ffprobe -v error -select_streams v:0 -show_entries stream=width,height -of csv=p=0 "$T/work/wide.mp4" | grep -c "1920,1080"
 [ -f "$T/lib/.clipmind/products.md" ] && grep -q "适合谁" "$T/lib/.clipmind/products.md"   # ReelCrew product card
-$A find "测试" | grep -q '"found"'                                                        # library commands go to ClipMind
+$A find "测试" | grep -c '"found"'                                                        # library commands go to ClipMind
 # shot in/out points and a line still missing footage: renders with a placeholder card + shoot list, no ledger
 python3 - "$T" $ids <<'PY2'
 import json,sys
@@ -52,7 +52,7 @@ PY2
 $A check "$T/work/gap.json" >/dev/null
 if $A check "$T/work/badcut.json" >/dev/null; then echo "bad in/out should fail"; exit 1; fi
 r=$($A render "$T/work/gap.json" --out "$T/work/gap.mp4")
-echo "$r" | grep -q '"missing_lines": 1'
+echo "$r" | grep -c '"missing_lines": 1'
 grep -q "雪地" "$T/work/gap-补拍清单.md"
 ! grep -q '"gap-test"' "$T/lib/.clipmind/ledger.json"
 grep -q "第 2 句" "$T/work/gap-补拍清单.md"                       # sentences counted from 1
@@ -77,7 +77,7 @@ assert act.wrap_caption("Short line.", 1080, 1920, 13)=="Short line."
 PY
 # an interrupted render is reported by next
 echo '{"video":"/x/broken.mp4","plan":"p","plan_file":"/x/p.json"}' > "$T/lib/.clipmind/render-pending.json"
-$A next | grep -q render_not_booked
+$A next | grep -c render_not_booked
 # AI agents opened in the library are pointed at next
 grep -q "act.py\" next" "$T/lib/AGENTS.md" && [ -f "$T/lib/CLAUDE.md" ]
 # a shot shorter than its line is flagged (picture would freeze); wrong field types get a plain message
@@ -87,9 +87,9 @@ T,ids=sys.argv[1],sys.argv[2:]
 json.dump({"lines":[{"text":"Long line.","seconds":9,"shots":[ids[0]]}]},open(f"{T}/work/freeze.json","w"))
 json.dump({"lines":[{"text":"x","seconds":1,"shots":"abc"},{"text":"y","seconds":1,"missing":["雪地"]}]},open(f"{T}/work/badtype.json","w"))
 PY3
-$A check "$T/work/freeze.json" | grep -q '"freeze"'
-r=$($A check "$T/work/badtype.json" || true); echo "$r" | grep -q "shots 要写成列表" && echo "$r" | grep -q "missing 要写成一句话"
-! echo "$r" | grep -q '镜头 a 不存在'
+$A check "$T/work/freeze.json" | grep -c '"freeze"'
+r=$($A check "$T/work/badtype.json" || true); echo "$r" | grep -c "shots 要写成列表" && echo "$r" | grep -c "missing 要写成一句话"
+! echo "$r" | grep -c '镜头 a 不存在'
 printf "Charges twice as fast.\n" > "$T/work/twice.txt"
 if $W lint "$T/work/twice.txt" >/dev/null; then echo "lint should flag twice"; exit 1; fi
 # after a trial cut, next moves on to the real one and does not ask the platform again when the plan says it

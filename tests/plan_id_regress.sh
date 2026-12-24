@@ -66,7 +66,7 @@ json.dump({"title":title,"voice":"20261220-专注-试配","lines":[{"text":"Stil
  {"text":"Tick counts down 25 minutes of focus.","shots":[b]}]},open(out,"w"),ensure_ascii=False)
 PY
 }
-ls "$L/脚本/甲" | grep -q "20261220-专注-试配" || fail "S0-2 dry-run voice folder name changed: $(ls "$L/脚本/甲")"
+ls "$L/脚本/甲" | grep -c "20261220-专注-试配" || fail "S0-2 dry-run voice folder name changed: $(ls "$L/脚本/甲")"
 mkplan "$L/脚本/甲/plan.json" "tick" "$S0" "$S1"
 v0=$(act check "$L/脚本/甲/plan.json" | python3 -c "import json,sys;print(json.load(sys.stdin)['version'])")
 act render "$L/脚本/甲/plan.json" --out "$L/成片/甲-试片.mp4" --no-ledger | expect "S0-2 render" "d['ok'] and d['version']=='$v0'"

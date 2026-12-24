@@ -51,7 +51,7 @@ PY
 }
 mkbrief 1 "Tick counts down 25 minutes of focus."
 st select "$D/brief.json" A --by user --why "用户选 A" | expect "select" "d['ok']"
-ls "$D/history" | grep -q '^brief-r1-' && ls "$D/history" | grep -q '^script-' || fail "S1-7 selection history files"
+ls "$D/history" | grep -c '^brief-r1-' && ls "$D/history" | grep -c '^script-' || fail "S1-7 selection history files"
 voice make "$SC" --dry-run >/dev/null
 VO=$(ls -d "$L/脚本/"*试配 | head -1); VO=$(basename "$VO")
 mkplan(){ python3 - "$L/脚本/plan.json" "$VO" "$1" "$2" "$3" <<'PY'
@@ -112,7 +112,7 @@ l=json.load(open(sys.argv[1]))
 assert [f["sha256"] for f in l["finals"] if f["video"].endswith("tick.mp4")]==[sys.argv[3]]
 assert any(f["sha256"]==sys.argv[2] for f in l.get("finals_history",[]))
 PY
-ls "$D/history" | grep -q '^brief-r2-' && [ "$(ls "$D/history" | grep -c '^script-')" = 2 ] || fail "S1-2 selection history"
+ls "$D/history" | grep -c '^brief-r2-' && [ "$(ls "$D/history" | grep -c '^script-')" = 2 ] || fail "S1-2 selection history"
 rm "$T/已发布/A.mp4"
 act trace "$A_SHA" | expect "S1-2 A file gone" "d['level']=='archive' and d['lines'][0]['shots'][0]['shot']=='$S0'"
 pass "S1-2 B re-cut over A's file name: A still traces to A's shot, A's words and brief revision 1 (even with A's file deleted); B to its own; changes since are named"

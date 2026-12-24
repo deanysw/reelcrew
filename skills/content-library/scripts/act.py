@@ -32,18 +32,18 @@ from clipmind import (Stop, Lock, now, load, save, library_root, data_dir, index
                       products_of, uses_of, need_ffmpeg, duration, USAGE, RISK)
 
 cm.PROG = "act.py"  # ClipMind's hints name the command the user actually runs
-VERSION = "0.4.0"
+VERSION = "0.4.1"
 SCHEMA = cm.SCHEMA
 CONF_DIR = Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config")) / "reelcrew"
 
 
 # ---------- which library (project) this run is about ----------
-# ClipMind 0.3.2 owns the rule (--library > env > current folder > recently used; stop on a mix-up, never create
+# ClipMind owns the rule (--library > env > current folder > recently used; stop on a mix-up, never create
 # an empty library), so act.py, script_tool, ai_shot and clipmind.py itself all pick the same library.
 
-if tuple(int(x) for x in re.findall(r"\d+", cm.VERSION)[:3]) < (0, 3, 2):
-    print(json.dumps({"ok": False, "stop": f"ReelCrew {VERSION} 需要 ClipMind 0.3.2 或更新版本，现在装的是 {cm.VERSION}。",
-                      "explain": f"ReelCrew {VERSION} 需要 ClipMind 0.3.2 或更新版本，现在装的是 {cm.VERSION}。",
+if tuple(int(x) for x in re.findall(r"\d+", cm.VERSION)[:3]) < (0, 4, 0):
+    print(json.dumps({"ok": False, "stop": f"ReelCrew {VERSION} 需要 ClipMind 0.4.0 或更新版本，现在装的是 {cm.VERSION}。",
+                      "explain": f"ReelCrew {VERSION} 需要 ClipMind 0.4.0 或更新版本，现在装的是 {cm.VERSION}。",
                       "fix": "在 ReelCrew 文件夹里重新运行 ./install.sh，它会装好对应版本的 ClipMind"}, ensure_ascii=False))
     sys.exit(2)
 
