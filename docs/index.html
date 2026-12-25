@@ -194,22 +194,11 @@ nav{position:sticky}
 }
 .swipe{display:none;margin-top:10px;font-size:13px;color:var(--mute);text-align:right}
 
-.eds{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:20px;margin-top:48px}
-@media(max-width:760px){.eds{grid-template-columns:minmax(0,1fr)}}
-.ed{background:var(--soft);border-radius:28px;padding:34px 32px 32px;display:flex;flex-direction:column;gap:14px}
-.ed .lab{font-size:15px;font-weight:600;color:var(--acc)}
-.ed h3{font-size:clamp(26px,3vw,34px);line-height:1.25}
-.ed ul{list-style:none;padding:0;margin:4px 0 0;display:flex;flex-direction:column;gap:10px}
-.ed li{position:relative;padding-left:26px;color:var(--mute);font-size:16px;line-height:1.5}
-.ed li::before{content:"";position:absolute;left:2px;top:.5em;width:12px;height:7px;border-left:2px solid var(--acc);border-bottom:2px solid var(--acc);transform:rotate(-45deg)}
-.ed .edf{display:flex;flex-wrap:wrap;gap:6px;margin-top:2px}
-.ed .edf span{font-size:13px;padding:5px 11px;border-radius:999px;background:var(--card);color:var(--ink)}
-.ed .go{margin-top:auto;padding-top:10px}
-.ed.tt{background:linear-gradient(135deg,#0a84ff,#5e5ce6);color:#fff}
-.ed.tt .lab,.ed.tt li{color:#fff}.ed.tt li{opacity:.92}.ed.tt li::before{border-color:#fff}
-.ed.tt .edf span{background:rgba(255,255,255,.18);color:#fff}
-.ed.tt .btn{background:#fff;color:#0a5fd6}
-.here{font-size:15px;color:var(--mute)}
+.ttb{display:flex;align-items:center;justify-content:space-between;gap:32px;flex-wrap:wrap;background:linear-gradient(135deg,#0a84ff,#5e5ce6);color:#fff;border-radius:32px;padding:clamp(32px,5vw,56px)}
+.ttb .lab{font-size:15px;font-weight:600;opacity:.85}
+.ttb h2{margin-top:10px;font-size:clamp(28px,3.6vw,42px);line-height:1.2}
+.ttb p{margin-top:14px;font-size:17px;opacity:.85;max-width:36em}.ttb .nw{white-space:nowrap;display:inline-block}
+.ttb .btn{background:#fff;color:#0a5fd6;flex:none}
 </style>
 <script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
 </head>
@@ -316,17 +305,11 @@ nav{position:sticky}
 
 <section class="band" id="tiktok">
   <div class="wrap">
-    <h2>专做 TikTok？<br>还有一个专用版。</h2>
-    <p class="lead" style="margin-top:18px">ReelCrew 做到出片为止，发哪个平台都行。ReelCrew for TikTok 接着往下做：排期、多账号定时发布、核对、加广告。</p>
-    <div class="eds">
-      <div class="ed"><span class="lab">ReelCrew · 通用版</span><h3>一堆素材进去，<br>成片出来。</h3>
-        <div class="edf"><span>拆条</span><span>打标</span><span>写稿</span><span>配音</span><span>配镜头</span><span>剪辑</span></div>
-        <ul><li>抖音、小红书、TikTok、视频号，按平台出尺寸</li><li>七个岗位，一次到齐</li><li>你正在看的就是它</li></ul>
-        <div class="go"><a class="btn ghost" href="#get">免费获取</a></div></div>
-      <div class="ed tt"><span class="lab">ReelCrew for TikTok · 专用版</span><h3>从找爆款，<br>做到加广告。</h3>
-        <div class="edf"><span>收爆款</span><span>写稿</span><span>配音</span><span>配镜头</span><span>剪辑</span><span>排期</span><span>定时发布</span><span>核对</span><span>加广告</span></div>
-        <ul><li>多账号定时发布，发完核对有没有公开</li><li>已公开的视频，加进 TikTok Shop 广告</li><li>默认工具全部免费，不用注册账号</li><li>ReelCrew 和找素材用的 ClipMind 都已带在里面</li></ul>
-        <div class="go"><a class="btn" href="https://github.com/deanysw/reelcrew-for-tiktok" target="_blank" rel="noopener">去 GitHub 看看 ›</a></div></div>
+    <div class="ttb">
+      <div><span class="lab">ReelCrew for TikTok</span>
+        <h2>专做 TikTok？<br><span class="nw">从找爆款，</span><span class="nw">做到加广告。</span></h2>
+        <p>在 ReelCrew 的基础上，多了排期、多账号定时发布、核对和加广告。</p></div>
+      <a class="btn" href="https://github.com/deanysw/reelcrew-for-tiktok" target="_blank" rel="noopener">去 GitHub 看看 ›</a>
     </div>
   </div>
 </section>
@@ -339,7 +322,6 @@ nav{position:sticky}
 git clone https://github.com/deanysw/reelcrew.git
 cd reelcrew && ./install.sh</pre></div>
     <div class="cta"><a class="btn" href="https://github.com/deanysw/reelcrew">去 GitHub</a></div>
-    <p style="margin-top:22px;font-size:15px;opacity:.75">专做 TikTok？<a href="https://github.com/deanysw/reelcrew-for-tiktok" style="color:#2997ff">用 ReelCrew for TikTok ›</a></p>
   </div>
 </section>
 
