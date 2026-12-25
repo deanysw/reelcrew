@@ -193,17 +193,11 @@ nav{position:sticky}
 .chat{gap:8px!important;margin-top:32px!important}.msg small{display:none}.msg .b{font-size:15px;padding:10px 15px}.msg.ai+.msg.me{margin-top:6px}
 }
 .swipe{display:none;margin-top:10px;font-size:13px;color:var(--mute);text-align:right}
-
-.ttb{display:flex;align-items:center;justify-content:space-between;gap:32px;flex-wrap:wrap;background:linear-gradient(135deg,#0a84ff,#5e5ce6);color:#fff;border-radius:32px;padding:clamp(32px,5vw,56px)}
-.ttb .lab{font-size:15px;font-weight:600;opacity:.85}
-.ttb h2{margin-top:10px;font-size:clamp(28px,3.6vw,42px);line-height:1.2}
-.ttb p{margin-top:14px;font-size:17px;opacity:.85;max-width:36em}.ttb .nw{white-space:nowrap;display:inline-block}
-.ttb .btn{background:#fff;color:#0a5fd6;flex:none}
 </style>
 <script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
 </head>
 <body>
-<nav><div class="in"><b>ReelCrew</b><button class="dd" id="ddb" type="button" aria-expanded="false" aria-controls="ddp">团队<svg viewBox="0 0 10 10" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M2 3.5l3 3 3-3"/></svg></button><a href="#features">亮点</a><a href="#how">怎么用</a><a href="#formats">平台</a><a href="#tiktok">TikTok 版</a><a href="crew.html">关于 Crew</a><a href="#get" style="color:var(--acc);opacity:1;font-weight:600">免费获取</a></div><div class="ddp" id="ddp" hidden><small>七个岗位，点进去看看各自做什么</small><div class="ddg"><a href="roles/assistant.html"><i><svg viewBox="0 0 44 44" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="10" width="32" height="24" rx="4"/><path d="M6 17h32M6 27h32M22 6v32"/></svg></i><div><b>剪辑助理</b><span>几十条原片，几分钟理清。</span></div></a><a href="roles/logger.html"><i><svg viewBox="0 0 44 44" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M8 8h14l16 16-14 14L8 22z"/><circle cx="16" cy="16" r="3"/></svg></i><div><b>场记</b><span>每个镜头，都记得清清楚楚。</span></div></a><a href="roles/director.html"><i><svg viewBox="0 0 44 44" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M28 7l9 9L17 36H8v-9z"/><path d="M24 11l9 9"/></svg></i><div><b>编导</b><span>三版脚本，你挑一版。</span></div></a><a href="roles/voice.html"><i><svg viewBox="0 0 44 44" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><path d="M8 19v6M15 12v20M22 16v12M29 8v28M36 18v8"/></svg></i><div><b>配音师</b><span>张口就来，逐句可改。</span></div></a><a href="roles/storyboard.html"><i><svg viewBox="0 0 44 44" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="6" width="14" height="14" rx="3"/><rect x="24" y="6" width="14" height="14" rx="3"/><rect x="6" y="24" width="14" height="14" rx="3"/><path d="M25 31l5 5 9-10"/></svg></i><div><b>分镜师</b><span>每句台词，配上对的画面。</span></div></a><a href="roles/ai-camera.html"><i><svg viewBox="0 0 44 44" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="13" width="26" height="20" rx="4"/><path d="M31 20l8-4v14l-8-4"/><path d="M15 4v6M12 7h6M24 4v3M22.5 5.5h3"/></svg></i><div><b>AI 摄影师</b><span>缺的镜头，AI 现拍。</span></div></a><a href="roles/editor.html"><i><svg viewBox="0 0 44 44" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M6 12h12M22 12h16M6 22h20M30 22h8M6 32h6M16 32h22"/></svg></i><div><b>剪辑师</b><span>一键成片，多平台同出。</span></div></a></div></div></nav>
+<nav><div class="in"><b>ReelCrew</b><button class="dd" id="ddb" type="button" aria-expanded="false" aria-controls="ddp">团队<svg viewBox="0 0 10 10" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M2 3.5l3 3 3-3"/></svg></button><a href="#features">亮点</a><a href="#how">怎么用</a><a href="#formats">平台</a><a href="crew.html">关于 Crew</a><a href="#get" style="color:var(--acc);opacity:1;font-weight:600">免费获取</a></div><div class="ddp" id="ddp" hidden><small>七个岗位，点进去看看各自做什么</small><div class="ddg"><a href="roles/assistant.html"><i><svg viewBox="0 0 44 44" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="10" width="32" height="24" rx="4"/><path d="M6 17h32M6 27h32M22 6v32"/></svg></i><div><b>剪辑助理</b><span>几十条原片，几分钟理清。</span></div></a><a href="roles/logger.html"><i><svg viewBox="0 0 44 44" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M8 8h14l16 16-14 14L8 22z"/><circle cx="16" cy="16" r="3"/></svg></i><div><b>场记</b><span>每个镜头，都记得清清楚楚。</span></div></a><a href="roles/director.html"><i><svg viewBox="0 0 44 44" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M28 7l9 9L17 36H8v-9z"/><path d="M24 11l9 9"/></svg></i><div><b>编导</b><span>三版脚本，你挑一版。</span></div></a><a href="roles/voice.html"><i><svg viewBox="0 0 44 44" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><path d="M8 19v6M15 12v20M22 16v12M29 8v28M36 18v8"/></svg></i><div><b>配音师</b><span>张口就来，逐句可改。</span></div></a><a href="roles/storyboard.html"><i><svg viewBox="0 0 44 44" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="6" width="14" height="14" rx="3"/><rect x="24" y="6" width="14" height="14" rx="3"/><rect x="6" y="24" width="14" height="14" rx="3"/><path d="M25 31l5 5 9-10"/></svg></i><div><b>分镜师</b><span>每句台词，配上对的画面。</span></div></a><a href="roles/ai-camera.html"><i><svg viewBox="0 0 44 44" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="13" width="26" height="20" rx="4"/><path d="M31 20l8-4v14l-8-4"/><path d="M15 4v6M12 7h6M24 4v3M22.5 5.5h3"/></svg></i><div><b>AI 摄影师</b><span>缺的镜头，AI 现拍。</span></div></a><a href="roles/editor.html"><i><svg viewBox="0 0 44 44" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M6 12h12M22 12h16M6 22h20M30 22h8M6 32h6M16 32h22"/></svg></i><div><b>剪辑师</b><span>一键成片，多平台同出。</span></div></a></div></div></nav>
 
 <section class="band hero">
   <div class="wrap">
@@ -300,17 +294,6 @@ nav{position:sticky}
       <div class="fm"><i style="width:192px;height:108px"></i><b>16:9</b><span>B 站 · YouTube</span></div>
     </div>
     <div class="works"><span>Codex</span><span>Claude Code</span><span>macOS</span><span>Windows</span><span>Linux</span></div>
-  </div>
-</section>
-
-<section class="band" id="tiktok">
-  <div class="wrap">
-    <div class="ttb">
-      <div><span class="lab">ReelCrew for TikTok</span>
-        <h2>专做 TikTok？<br><span class="nw">从找爆款，</span><span class="nw">做到加广告。</span></h2>
-        <p>在 ReelCrew 的基础上，多了排期、多账号定时发布、核对和加广告。</p></div>
-      <a class="btn" href="https://github.com/deanysw/reelcrew-for-tiktok" target="_blank" rel="noopener">去 GitHub 看看 ›</a>
-    </div>
   </div>
 </section>
 
