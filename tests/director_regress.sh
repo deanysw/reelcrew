@@ -75,6 +75,8 @@ b={"schema":"reelcrew/brief-1","task_id":"tick-focus","revision":1,"product":"Ti
 if mode=="swap": b["lines"][2]["text"]="Then you get a 25 minute break."
 if mode=="hours": b["lines"][1]["text"]="Tick counts down 25 hours of focus."
 if mode=="autoloop": b["claims"].append({"id":"F3","type":"product_fact","text":"自动循环","quote":"自动循环"}); b["lines"][2]["claims"]=["F2","F3"]
+if mode=="dot": b["claims"][0]["quote"]+="。"
+if mode=="near": b["claims"][0]["quote"]="虚构电子计时器，青绿色外壳黑底白字。25分钟专注倒计时，显示剩余分钟数，休息5分钟"
 if mode=="nofact": b["lines"][1]["claims"]=["H1"]
 if mode=="risky": b["lines"][0]["text"]="Boost your productivity, guaranteed."
 if mode=="wrongshot": b["beats"][0]["shot"]=lumi
@@ -86,11 +88,20 @@ mkbrief ok;       st brief-check "$D/brief.json" | expect "brief ok" "d['ok']"
 mkbrief swap;     st brief-check "$D/brief.json" | expect "swap 25/5" "any(e['code']=='NUMBER_UNIT_MISMATCH' and e['line']==3 for e in d['errors'])"
 mkbrief hours;    st brief-check "$D/brief.json" | expect "25 hours" "any(e['code']=='NUMBER_UNIT_MISMATCH' and e['line']==2 for e in d['errors'])"
 mkbrief autoloop; st brief-check "$D/brief.json" | expect "no source" "any(e['code']=='FACT_SOURCE_MISSING' and e.get('claim')=='F3' and e.get('lines')==[3] for e in d['errors'])"
+mkbrief dot;      st brief-check "$D/brief.json" | expect "full stop at the end of a quote" "d['ok']"
+mkbrief near;     st brief-check "$D/brief.json" | expect "closest card line" "any(e['code']=='FACT_SOURCE_MISSING' and '最接近' in e['do'] for e in d['errors'])"
 mkbrief nofact;   st brief-check "$D/brief.json" | expect "number w/o fact" "any(e['code']=='FACT_SOURCE_MISSING' and e.get('line')==2 for e in d['errors'])"
 mkbrief risky;    st brief-check "$D/brief.json" | expect "risky" "any(w['code']=='NEEDS_REVIEW' and w.get('line')==1 for w in d['warnings'])"
 mkbrief wrongshot; st brief-check "$D/brief.json" | expect "wrong product shot" "any(e['code']=='SHOT_WRONG_PRODUCT' for e in d['errors'])"
 mkbrief similar;  st brief-check "$D/brief.json" | expect "similar angles" "any(w['code']=='ANGLES_TOO_SIMILAR' for w in d['warnings'])"
 pass "D03 brief: 25/5 swap and 25 hours blocked at the line, 'auto loop' not in the card blocked and the one line using it named (D03.3), unbound number blocked, risky claims and look-alike angles flagged, Lumi shot in a Tick brief blocked"
+
+# ---- every tool also runs in python's isolated mode (-I), which some AI apps always add ----
+mkbrief ok
+python3 -I -B "$here/skills/script-write/scripts/script_tool.py" brief-check "$D/brief.json" | expect "script_tool -I" "d['ok']"
+A="$(act next)"; B="$(python3 -I -B "$here/skills/content-library/scripts/act.py" next)"
+[ -n "$A" ] && [ "$A" = "$B" ] || fail "act.py next says something else under -I"
+pass "same answers with python3 -I"
 
 # ---- D05.2 makeable re-check when a key shot is used up ----
 mkbrief ok

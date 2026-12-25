@@ -26,13 +26,13 @@ def _find_clipmind():
     sys.exit(2)
 
 
-sys.path.insert(0, _find_clipmind())
+sys.path[:0] = [_find_clipmind(), str(HERE.parent)]  # own folder too: `python3 -I` leaves it out, and director imports act
 import clipmind as cm  # noqa: E402
 from clipmind import (Stop, Lock, now, load, save, library_root, data_dir, index_of, config_of,  # noqa: E402,F401
                       products_of, uses_of, need_ffmpeg, duration, USAGE, RISK)
 
 cm.PROG = "act.py"  # ClipMind's hints name the command the user actually runs
-VERSION = "0.4.1"
+VERSION = "0.4.3"
 SCHEMA = cm.SCHEMA
 CONF_DIR = Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config")) / "reelcrew"
 
@@ -433,8 +433,11 @@ def compare_voice(plan_lines, voice):
     return mism
 
 
-VERSION_PLAN_KEYS = ("gap", "captions", "caption_style", "caption_font", "caption_fontfile", "caption_words",
+VERSION_PLAN_KEYS = ("gap", "captions", "caption_style", "caption_position", "caption_font", "caption_fontfile", "caption_words",
                      "bgm_volume")     # plan fields that change the picture or sound; notes and key order don't
+
+
+CAPTION_AT = {"bottom": 2, "middle": 10, "top": 6}   # FFmpeg 读 SRT 用的是旧版编号：上 6、中 10（不是 8 和 5）
 
 
 def captions_on(plan):
@@ -1044,6 +1047,11 @@ def cmd_render(a):
         if any(c[2] for c in cues):
             srt = td / "captions.srt"
             style = plan.get("caption_style", "Fontsize=13,Outline=2,Shadow=0,MarginV=70,Bold=1")
+            pos = plan.get("caption_position")
+            if pos:
+                if pos not in CAPTION_AT:
+                    raise Stop(f"caption_position 写的是「{pos}」，只能写 top、middle 或 bottom")
+                style += f",Alignment={CAPTION_AT[pos]}" + (",MarginV=40" if pos == "top" else "")
             fs = float((re.search(r"Fontsize=([0-9.]+)", style) or [0, 16])[1])
             _EXTRA_WORDS[:] = [w for w in plan.get("caption_words", []) if isinstance(w, str)]
             srt.write_text("".join(f"{n}\n{srt_time(s)} --> {srt_time(e)}\n{wrap_caption(txt, W, H, fs)}\n\n"

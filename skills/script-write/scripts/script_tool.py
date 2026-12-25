@@ -11,7 +11,7 @@ from pathlib import Path
 
 sys.dont_write_bytecode = True
 HERE = Path(__file__).resolve()
-sys.path.insert(0, str(HERE.parents[2] / "content-library" / "scripts"))
+sys.path[:0] = [str(HERE.parents[2] / "content-library" / "scripts"), str(HERE.parent)]  # also under `python3 -I`
 import act  # noqa: E402
 import director  # noqa: E402
 
